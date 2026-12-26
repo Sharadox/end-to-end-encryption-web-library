@@ -1,0 +1,10 @@
+# end-to-end-encryption-web-library
+
+> End-to-end encryption for web, server, extension and mobile clients: account keys unlocked by passkey PRF or a recovery phrase, folder keys shared to members' public keys, per-item encryption, an agent client.
+
+This file describes the repository itself, for language models and agents.
+
+- Repository: https://github.com/Sharadox/end-to-end-encryption-web-library (Sharadox organization; main branch `index`, work on `<feature>.development` → `development` → `index`)
+- Agents: AGENTS.md (purpose, layout, commands, rules, how its specialist agent works); the workspace guide is https://github.com/Sharadox/sharadox-tool/blob/index/AGENTS.md
+- Commands: pnpm install, pnpm test:unit, pnpm build, pnpm lint, pnpm type-check, pnpm verify
+- License: Sharadox Open Source License (Licença de Código Aberto Sharadox) 0.3.0; LICENSE.md links the binding Portuguese text (source/license/portuguese.md) and the English translation (source/license/english.md)
