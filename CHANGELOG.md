@@ -4,4 +4,4 @@ What changed in each version of `@sharadox/end-to-end-encryption-web-library`, n
 
 ## 0.1.0
 
-Started from the Sharadox library template: the scaffold, its license and the branch flow.
+The end-to-end encryption core: account keys and keypairs, unlocking by passkey PRF, recovery phrase (24 BIP39 words) or a kept device, folder keys wrapped to members' public keys and signed, per-item encryption with padding and author signatures, key rotation, with RFC and BIP39 test vectors and the failure cases.

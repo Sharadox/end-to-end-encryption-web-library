@@ -8,3 +8,10 @@ This file describes the repository itself, for language models and agents.
 - Agents: AGENTS.md (purpose, layout, commands, rules, how its specialist agent works); the workspace guide is https://github.com/Sharadox/sharadox-tool/blob/index/AGENTS.md
 - Commands: pnpm install, pnpm test:unit, pnpm build, pnpm lint, pnpm type-check, pnpm verify
 - License: Sharadox Open Source License (Licença de Código Aberto Sharadox) 0.3.0; LICENSE.md links the binding Portuguese text (source/license/portuguese.md) and the English translation (source/license/english.md)
+
+## What it does
+
+- Client-side end-to-end encryption (WebCrypto: AES-256-GCM, HKDF-SHA-256, X25519, Ed25519; @scure/bip39), portable to browsers, Node, extensions and mobile (setCryptoProvider).
+- Modules (import @sharadox/end-to-end-encryption-web-library/<module>): crypto-provider, base-64-url, text-bytes, random-bytes, key-derive, symmetric-encrypt, keypair-create, public-key-wrap, signature, fingerprint, padding, decryption-error, signature-error, account-key (createAccount, openAccount, rotateAccountKey, replaceAccountKeypairs, accountSigner), recovery-phrase (createRecoveryPhrase, checkRecoveryPhrase, wrap/unwrapAccountKeyWithRecoveryPhrase), passkey-key (PASSKEY_PRF_INPUT, wrap/unwrapAccountKeyWithPasskey), device-key (createDeviceKey, wrapAccountKeyForDevice, unwrapAccountKeyOnDevice), device-store (browser IndexedDB), folder-key (createFolderKey, folderMember, wrapFolderKey, openFolderKey), item-encrypt (encryptItem, decryptItem, rewrapItemKey, encrypt/decryptFolderMetadata).
+- Formats: e2e1.<key identifier>.<nonce>.<ciphertext> with JSON-array associated data; p1.<ephemeral public key>.<ciphertext>; Ed25519 signatures over JSON arrays; base64url everywhere.
+- Full API: README.md. Design and threat model: https://github.com/Sharadox/sharadox-tool/blob/development/plan/2026-12-26-privacy-encryption.md

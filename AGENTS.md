@@ -43,6 +43,10 @@ Read the [workspace guide](https://github.com/Sharadox/sharadox-tool/blob/index/
 - **Secrets:** never printed, never committed; the tool's `with-credentials` gives a command the credentials it needs. Nothing that costs money without the owner's yes.
 - **Redirects** are always temporary (307/302).
 - Keep it passing every check a real repository passes (100% coverage included).
+- **Cryptography:** only WebCrypto and `@scure/bip39` (or `@noble/*` where a platform lacks a WebCrypto algorithm); never a primitive of our own. Every ciphertext carries associated data naming its place; every format is versioned (`e2e1`, `p1`) and has a fixed test vector, so it never changes by accident. A new format is a new version, never an edit. Every module tests its failure cases (wrong key, changed byte, other place, untrusted signer).
+- **Portable core:** nothing but `device-store` touches browser APIs; everything takes its WebCrypto from `crypto-provider`, so the browser extension and the mobile apps reuse it.
+- **Never log or return a key or a plaintext** in an error; errors are `DecryptionError` or `SignatureError` without data.
+- The design is the workspace plan `plan/2026-12-26-privacy-encryption.md`.
 - **License:** Sharadox Open Source License (Licença de Código Aberto Sharadox), version 0.3.0. `LICENSE.md` is the only license file at the root; the texts are in `source/license/`. `package.json` says `"license": "SEE LICENSE IN LICENSE.md"`.
 
 ## Specialist agent
