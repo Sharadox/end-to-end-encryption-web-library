@@ -155,10 +155,55 @@ encryptionPublicKey }, signer }): Promise<{ wrappedKey, signature }>`.
 - `encryptFolderMetadata({ metadata, folderId, folderKey, generation, signer })`,
   `decryptFolderMetadata({ sealed, folderId, folderKey, generation, isTrustedSigner })`.
 
-### `padding`, `decryption-error`, `signature-error`
+### `folder-api`
+
+- `FOLDER_API_PATH`: the folder API's paths, the same on every product built on folders (`/api/folder/list`,
+  `/api/folder/create`, `/api/folder/rename`, `/api/folder/delete`, `/api/folder/member/list|add|accept|set|remove`,
+  `/api/folder/key/rotate`, `/api/item/list|read|create|write|move|delete|restore`, `/api/account/public-key/read`).
+  Reads are `GET` with query parameters (`folder`, `item`, `cursor`, `limit`, `identifier`, `kind`), changes `POST`
+  with the JSON bodies typed in `folder-api/type` (`FolderApiBody`); answers are `FolderEntry`, `MemberEntry`,
+  `ItemEntry`, `ItemPage`, `PublicKeyEntry`; refusals are `{ "error": "<reason>" }` with 400, 401, 403, 404 or 409. A
+  server implementing it (the folder library) must keep the rules of `test-folder-server`.
+
+### `folder-client`
+
+- `createFolderClient({ address, token?, fetch?, identity: { kind, identifier, keypairs } }): FolderClient`, with
+  `folderList`, `folderCreate({ metadata })`, `folderRename`, `folderDelete`, `folderKey`, `memberList` (each with its
+  `fingerprint`), `memberAdd({ folderId, identifier, kind?, permission })`, `memberAccept`, `memberSet`,
+  `memberRemove` (removes, then rotates the folder key: every remaining member gets the next generation, every item
+  key is rewrapped), `itemList({ folderId, cursor?, limit? })`, `itemRead`, `itemCreate({ folderId, content })`,
+  `itemWrite`, `itemMove`, `itemDelete`, `itemRestore`. Items and metadata are plain JSON in and out; ids are
+  UUIDv7 made in the client. A wrap signed by someone who isn't a member, or anything changed, is refused
+  (`SignatureError`, `DecryptionError`); a refusal of the server is a `FolderApiError` (`status`, `reason`).
+- Trust: a signature is accepted from the identity itself and from the folder's members as the server lists them;
+  compare fingerprints to be sure of who they are.
+
+### `test-folder-server`
+
+- `createTestFolderServer()`: an in-memory folder API (`fetch`) with the real permission rules (owner, write,
+  delete, share, invitations, rotations), `addAccount(identifier)`, `addAccess(identifier, ownerAccount)`, and a
+  malicious server's tricks (`swapItemVersions`, `forgeWrap`) to test that clients refuse them.
+
+### `agent-key-file` (Node)
+
+- `agentKeyFilePath(profile, { environment?, home? })`: `~/.config/end-to-end-encryption-web-library/<profile>.json`
+  (or under `XDG_CONFIG_HOME`).
+- `writeAgentKeys(profile, { identity, address? })` (mode 600, never overwrites), `readAgentKeys(profile)`
+  (`END_TO_END_ENCRYPTION_PRIVATE_KEY` first, then the file).
+
+### `command` (the `end-to-end-encryption` command line)
+
+- `runCommand(commandLine, { environment, home?, fetch?, output, error }): Promise<number>`.
+- `end-to-end-encryption key-create --profile calendar --identifier <Access id> --address https://calendar.sharadox.com`,
+  then `key-register` (sends the public keys to `/api/access/key/set`), `key-show`, `folder-list`, `folder-create
+--metadata '{"name":"Work"}'`, `folder-accept --folder <id>`, `item-list --folder <id>`, `item-read --item <id>`,
+  `item-create --folder <id> --content '{…}'`, `item-write`, `item-move`, `item-delete`. The Access token comes only
+  from `END_TO_END_ENCRYPTION_TOKEN`; every answer is one line of JSON.
+
+### `padding`, `decryption-error`, `signature-error`, `folder-api-error`
 
 - `pad(bytes)`, `unpad(bytes)`.
-- `DecryptionError`, `SignatureError`.
+- `DecryptionError`, `SignatureError`, `FolderApiError` (`status`, `reason`).
 
 ## Examples
 
@@ -209,6 +254,16 @@ const version = await encryptItem({
 // The other member, in their own client:
 const opened = await openFolderKey({ wrap, folderId, generation: 1, member: folderMember(other), signerPublicKey });
 const event = await decryptItem({ version, folderId, folderKey: opened, generation: 1, itemId, isTrustedSigner });
+```
+
+An AI agent, once its person shared a folder with its Access:
+
+```sh
+export END_TO_END_ENCRYPTION_TOKEN=…   # the Access token, from the environment only
+end-to-end-encryption key-create --profile calendar --identifier <Access id> --address https://calendar.sharadox.com
+end-to-end-encryption key-register --profile calendar
+end-to-end-encryption folder-list --profile calendar
+end-to-end-encryption item-create --profile calendar --folder <id> --content '{"title":"Dentist"}'
 ```
 
 ## Development

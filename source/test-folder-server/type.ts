@@ -1,0 +1,19 @@
+import type { FolderIdentity } from "@sharadox/end-to-end-encryption-web-library/folder-client/type";
+import type { ItemEntry } from "@sharadox/end-to-end-encryption-web-library/folder-api/type";
+
+/** A person or an agent of the test server: its token and the identity its client uses. */
+export type TestFolderUser = { token: string; identity: FolderIdentity };
+
+/** The in-memory folder server: a `fetch` that answers the folder API, and helpers to set it up and attack it. */
+export type TestFolderServer = {
+  fetch: typeof fetch;
+  addAccount: (identifier: string) => Promise<TestFolderUser>;
+  addAccess: (identifier: string, ownerAccount: string) => Promise<TestFolderUser>;
+  /** Everything the server holds, to check it holds no plaintext. */
+  stored: () => unknown;
+  storedItem: (itemId: string) => ItemEntry;
+  /** A malicious server swapping two items' ciphertexts. */
+  swapItemVersions: (one: string, two: string) => void;
+  /** A malicious server forging a member's wrap. */
+  forgeWrap: (folderId: string, identifier: string) => void;
+};
