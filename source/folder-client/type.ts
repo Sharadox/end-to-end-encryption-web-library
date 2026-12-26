@@ -1,0 +1,64 @@
+import type { FolderPermission, MemberEntry } from "@sharadox/end-to-end-encryption-web-library/folder-api/type";
+import type { Keypairs } from "@sharadox/end-to-end-encryption-web-library/keypair-create/type";
+
+/** Who the client acts as: an account (unlocked in a browser) or an agent's artificial-intelligence Access. */
+export type FolderIdentity = { kind: "account" | "access"; identifier: string; keypairs: Keypairs };
+
+/** What `createFolderClient` takes. */
+export type FolderClientOptions = {
+  /** The product's origin, for example `https://calendar.sharadox.com`. */
+  address: string;
+  /** An Access token, sent as `Authorization: Bearer …`; leave it out in a browser that signs in by cookie. */
+  token?: string;
+  /** The `fetch` to use (the platform's by default). */
+  fetch?: typeof fetch;
+  identity: FolderIdentity;
+};
+
+/** A folder, its metadata decrypted. */
+export type Folder = {
+  id: string;
+  generation: number;
+  metadata: unknown;
+  permission: FolderPermission;
+  owner: boolean;
+  rotation: boolean;
+  invitation: boolean;
+};
+
+/** A member, with the fingerprint to compare. */
+export type Member = MemberEntry & { fingerprint: string };
+
+/** An item, its content decrypted. */
+export type Item = { id: string; folderId: string; content: unknown; deleted: boolean; signingPublicKey: string };
+
+/** A page of items. */
+export type ItemPage = { items: Item[]; nextCursor: string | null };
+
+/** The folder client: every action of the folder API, with every encryption, check and signature done inside. */
+export type FolderClient = {
+  folderList: () => Promise<Folder[]>;
+  folderCreate: (input: { metadata: unknown }) => Promise<string>;
+  folderRename: (input: { folderId: string; metadata: unknown }) => Promise<void>;
+  folderDelete: (input: { folderId: string }) => Promise<void>;
+  /** The folder's current key, opened for this identity (for a product's own encryption needs). */
+  folderKey: (input: { folderId: string }) => Promise<Uint8Array>;
+  memberList: (input: { folderId: string }) => Promise<Member[]>;
+  memberAdd: (input: {
+    folderId: string;
+    identifier: string;
+    kind?: "account" | "access";
+    permission: FolderPermission;
+  }) => Promise<{ fingerprint: string }>;
+  memberAccept: (input: { folderId: string }) => Promise<void>;
+  memberSet: (input: { folderId: string; memberId: string; permission: FolderPermission }) => Promise<void>;
+  /** Removes a member, then rotates the folder key so they can't read anything written after. */
+  memberRemove: (input: { folderId: string; memberId: string }) => Promise<void>;
+  itemList: (input: { folderId: string; cursor?: string; limit?: number }) => Promise<ItemPage>;
+  itemRead: (input: { itemId: string }) => Promise<Item>;
+  itemCreate: (input: { folderId: string; content: unknown }) => Promise<string>;
+  itemWrite: (input: { itemId: string; content: unknown }) => Promise<void>;
+  itemMove: (input: { itemId: string; folderId: string }) => Promise<void>;
+  itemDelete: (input: { itemId: string }) => Promise<void>;
+  itemRestore: (input: { itemId: string }) => Promise<void>;
+};

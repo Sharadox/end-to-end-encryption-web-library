@@ -2,6 +2,10 @@
 
 What changed in each version of `@sharadox/end-to-end-encryption-web-library`, newest first.
 
+## 0.1.1
+
+The folder client for browsers, servers and AI agents, the folder API's paths and wire types, an in-memory reference server, agents' key files and the end-to-end-encryption command line.
+
 ## 0.1.0
 
 The end-to-end encryption core: account keys and keypairs, unlocking by passkey PRF, recovery phrase (24 BIP39 words) or a kept device, folder keys wrapped to members' public keys and signed, per-item encryption with padding and author signatures, key rotation, with RFC and BIP39 test vectors and the failure cases.
