@@ -25,23 +25,13 @@
     "LICENSE.md",
     "source/license"
   ],
-  "sideEffects": [
-    "**/*.css"
-  ],
+  "sideEffects": false,
   "engines": {
     "node": ">=26"
   },
   "packageManager": "pnpm@10.34.9",
   "publishConfig": {
     "access": "public"
-  },
-  "peerDependencies": {
-    "react": ">=19"
-  },
-  "peerDependenciesMeta": {
-    "react": {
-      "optional": true
-    }
   },
   "scripts": {
     "build": "library-build",
@@ -63,6 +53,7 @@
     "*.{json,md,yml,yaml,scss}": "prettier --write"
   },
   "dependencies": {
+    "@scure/bip39": "^2.5.0",
     "@sharadox/web-library": "^0.11.1"
   },
   "devDependencies": {
@@ -79,6 +70,7 @@
     "@types/react-dom": "^19.3.0",
     "@vitest/coverage-v8": "^5.1.1",
     "eslint": "9.39.5",
+    "fake-indexeddb": "^6.2.9",
     "happy-dom": "^21.0.4",
     "husky": "^9.1.7",
     "lint-staged": "^17.6.2",
@@ -95,5 +87,17 @@
     "type": "git",
     "url": "git+https://github.com/Sharadox/end-to-end-encryption-web-library.git"
   },
-  "homepage": "https://github.com/Sharadox/end-to-end-encryption-web-library#readme"
+  "homepage": "https://github.com/Sharadox/end-to-end-encryption-web-library#readme",
+  "keywords": [
+    "end-to-end encryption",
+    "webcrypto",
+    "passkey",
+    "prf",
+    "recovery phrase",
+    "bip39",
+    "x25519",
+    "ed25519",
+    "aes-gcm",
+    "sharing"
+  ]
 }
