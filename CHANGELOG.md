@@ -2,6 +2,22 @@
 
 What changed in each version of `@sharadox/end-to-end-encryption-web-library`, newest first.
 
+## 0.3.0
+
+One default folder per account: folder-create takes default: true (a second refused as 409 default-exists, nothing written), FolderEntry and the client's Folder carry default, folderCreate({ metadata, default? }) passes it through, and the reference server keeps the rule.
+
+## 0.2.0
+
+Every folder from folderList names its inviter: the signing key and fingerprint of whoever signed the caller's folder key, and the member holding that key when the member list shows it.
+
+## 0.1.2
+
+The folder client's itemCreate and itemWrite take an optional readable JSON value, sent beside the ciphertext and NOT encrypted (for what the server must read, like Calendar's event times); the test folder server stores it (storedReadable).
+
+## 0.1.1
+
+The folder client for browsers, servers and AI agents, the folder API's paths and wire types, an in-memory reference server, agents' key files and the end-to-end-encryption command line.
+
 ## 0.1.0
 
-Started from the Sharadox library template: the scaffold, its license and the branch flow.
+The end-to-end encryption core: account keys and keypairs, unlocking by passkey PRF, recovery phrase (24 BIP39 words) or a kept device, folder keys wrapped to members' public keys and signed, per-item encryption with padding and author signatures, key rotation, with RFC and BIP39 test vectors and the failure cases.

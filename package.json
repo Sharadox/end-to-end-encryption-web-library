@@ -1,6 +1,6 @@
 {
   "name": "@sharadox/end-to-end-encryption-web-library",
-  "version": "0.1.0",
+  "version": "0.3.0",
   "description": "End-to-end encryption for web, server, extension and mobile clients: account keys unlocked by passkey PRF or a recovery phrase, folder keys shared to members' public keys, per-item encryption, an agent client.",
   "private": false,
   "license": "SEE LICENSE IN LICENSE.md",
@@ -25,23 +25,13 @@
     "LICENSE.md",
     "source/license"
   ],
-  "sideEffects": [
-    "**/*.css"
-  ],
+  "sideEffects": false,
   "engines": {
     "node": ">=26"
   },
   "packageManager": "pnpm@10.34.9",
   "publishConfig": {
     "access": "public"
-  },
-  "peerDependencies": {
-    "react": ">=19"
-  },
-  "peerDependenciesMeta": {
-    "react": {
-      "optional": true
-    }
   },
   "scripts": {
     "build": "library-build",
@@ -63,15 +53,16 @@
     "*.{json,md,yml,yaml,scss}": "prettier --write"
   },
   "dependencies": {
-    "@sharadox/web-library": "^0.11.1"
+    "@scure/bip39": "^2.5.0",
+    "@sharadox/web-library": "^0.14.0"
   },
   "devDependencies": {
-    "@sharadox/es-lint-configuration-web-library": "^0.1.3",
-    "@sharadox/library-build-web-library": "^0.2.1",
-    "@sharadox/prettier-configuration-web-library": "^0.1.2",
-    "@sharadox/turborepo-configuration-web-library": "^0.1.4",
-    "@sharadox/type-script-configuration-web-library": "^0.2.3",
-    "@sharadox/vitest-configuration-web-library": "^0.2.1",
+    "@sharadox/es-lint-configuration-web-library": "^0.1.4",
+    "@sharadox/library-build-web-library": "^0.3.1",
+    "@sharadox/prettier-configuration-web-library": "^0.1.3",
+    "@sharadox/turborepo-configuration-web-library": "^0.1.5",
+    "@sharadox/type-script-configuration-web-library": "^0.2.4",
+    "@sharadox/vitest-configuration-web-library": "^0.2.2",
     "@testing-library/dom": "^10.4.2",
     "@testing-library/react": "^16.3.3",
     "@types/node": "^26.6.6",
@@ -79,6 +70,7 @@
     "@types/react-dom": "^19.3.0",
     "@vitest/coverage-v8": "^5.1.1",
     "eslint": "9.39.5",
+    "fake-indexeddb": "^6.2.9",
     "happy-dom": "^21.0.4",
     "husky": "^9.1.7",
     "lint-staged": "^17.6.2",
@@ -95,5 +87,20 @@
     "type": "git",
     "url": "git+https://github.com/Sharadox/end-to-end-encryption-web-library.git"
   },
-  "homepage": "https://github.com/Sharadox/end-to-end-encryption-web-library#readme"
+  "homepage": "https://github.com/Sharadox/end-to-end-encryption-web-library#readme",
+  "keywords": [
+    "end-to-end encryption",
+    "webcrypto",
+    "passkey",
+    "prf",
+    "recovery phrase",
+    "bip39",
+    "x25519",
+    "ed25519",
+    "aes-gcm",
+    "sharing"
+  ],
+  "bin": {
+    "end-to-end-encryption": "./distribution/command/entry/index.js"
+  }
 }
