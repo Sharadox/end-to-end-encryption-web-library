@@ -75,8 +75,13 @@ export type FolderApiBody = {
     wraps: { memberId: string; wrappedKey: string; signature: string }[];
     items: { itemId: string; wrappedKey: string }[];
   };
-  "item-create": { id: string; folderId: string; generation: number; version: ItemVersion };
-  "item-write": { itemId: string; generation: number; version: ItemVersion };
+  /**
+   * `readable` is the item's optional part that is NOT encrypted (any JSON value), which the server stores in the
+   * product's own tables in the same transaction (Calendar's event times, for reminders).
+   */
+  "item-create": { id: string; folderId: string; generation: number; version: ItemVersion; readable?: unknown };
+  /** `readable` replaces the item's readable part; left out, the stored one stays. */
+  "item-write": { itemId: string; generation: number; version: ItemVersion; readable?: unknown };
   "item-move": { itemId: string; folderId: string; generation: number; wrappedKey: string };
   "item-delete": { itemId: string };
   "item-restore": { itemId: string };

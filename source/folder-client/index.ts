@@ -34,7 +34,8 @@ type Read = "folder-list" | "folder-member-list" | "item-list" | "item-read" | "
 /**
  * A client of the folder API (Sharadox Calendar, Sharadox Credentials, any product built on folders) for a browser,
  * a server, an extension, a mobile app or an AI agent: items go in and come out as plain JSON, and every encryption,
- * wrap, signature and check happens inside, with the identity's own keys. The server only ever sees ciphertext.
+ * wrap, signature and check happens inside, with the identity's own keys. The server only ever sees ciphertext,
+ * apart from an item's optional `readable` part, which is NOT encrypted (see `itemCreate`).
  *
  * @example
  * const client = createFolderClient({ address: "https://calendar.sharadox.com", token, identity: { kind: "access", identifier: accessId, keypairs } });
@@ -261,20 +262,27 @@ export function createFolderClient({
       return { items, nextCursor: page.nextCursor };
     },
     itemRead: async ({ itemId }) => decrypt(await read<ItemEntry>("item-read", { item: itemId })),
-    itemCreate: async ({ folderId, content }) => {
+    itemCreate: async ({ folderId, content, readable }) => {
       const id = newId();
       const place = await open(await entry(folderId));
       const version = await encryptItem({ content, ...place, itemId: id, signer });
-      await change("item-create", { id, folderId, generation: place.generation, version });
+      await change("item-create", {
+        id,
+        folderId,
+        generation: place.generation,
+        version,
+        ...(readable === undefined ? {} : { readable }),
+      });
       return id;
     },
-    itemWrite: async ({ itemId, content }) => {
+    itemWrite: async ({ itemId, content, readable }) => {
       const item = await read<ItemEntry>("item-read", { item: itemId });
       const place = await open(await entry(item.folderId));
       await change("item-write", {
         itemId,
         generation: place.generation,
         version: await encryptItem({ content, ...place, itemId, signer }),
+        ...(readable === undefined ? {} : { readable }),
       });
     },
     itemMove: async ({ itemId, folderId }) => {

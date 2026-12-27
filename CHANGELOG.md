@@ -2,6 +2,10 @@
 
 What changed in each version of `@sharadox/end-to-end-encryption-web-library`, newest first.
 
+## 0.1.2
+
+The folder client's itemCreate and itemWrite take an optional readable JSON value, sent beside the ciphertext and NOT encrypted (for what the server must read, like Calendar's event times); the test folder server stores it (storedReadable).
+
 ## 0.1.1
 
 The folder client for browsers, servers and AI agents, the folder API's paths and wire types, an in-memory reference server, agents' key files and the end-to-end-encryption command line.
