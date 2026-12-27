@@ -185,3 +185,22 @@ test("uses the platform's fetch when none is given, and a profile without an add
   }
   expect(seen).toEqual([`${ADDRESS}/api/access/key/set`, `${ADDRESS}/api/folder/list`]);
 });
+
+test("a refusal of the account system says its reason", async () => {
+  const { home } = await setUp();
+  const errors: string[] = [];
+  const refusing = (async () =>
+    new Response(JSON.stringify({ error: "forbidden", reason: "prohibition" }), {
+      status: 403,
+    })) as typeof globalThis.fetch;
+  expect(
+    await runCommand(["folder-list", "--profile", "calendar"], {
+      environment: { END_TO_END_ENCRYPTION_TOKEN: "t" },
+      home,
+      fetch: refusing,
+      output: () => undefined,
+      error: (text) => errors.push(text),
+    }),
+  ).toBe(1);
+  expect(errors.at(-1)).toBe("403 forbidden prohibition");
+});

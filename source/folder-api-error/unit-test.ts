@@ -11,3 +11,8 @@ test("carries the status and the server's reason", () => {
     message: "the folder API refused: 403 forbidden",
   });
 });
+
+test("carries the account system's refusal when the server gives one", () => {
+  expect(new FolderApiError(403, "forbidden", "closed")).toMatchObject({ reason: "forbidden", refusal: "closed" });
+  expect(new FolderApiError(404, "not-found").refusal).toBeUndefined();
+});

@@ -76,8 +76,8 @@ export function createFolderClient({
       body: init.body,
       credentials: "include",
     });
-    const body = (await response.json()) as Result & { error?: string };
-    if (!response.ok) throw new FolderApiError(response.status, body.error ?? "unknown");
+    const body = (await response.json()) as Result & { error?: string; reason?: string };
+    if (!response.ok) throw new FolderApiError(response.status, body.error ?? "unknown", body.reason);
     return body;
   };
   const read = <Result>(route: Read, query: Record<string, string | undefined> = {}) =>

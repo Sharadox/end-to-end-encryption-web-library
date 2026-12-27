@@ -241,6 +241,25 @@ test("an error without a reason is still an error", async () => {
   await expect(broken.folderList()).rejects.toMatchObject({ status: 500, reason: "unknown" });
 });
 
+test("a refusal of the account system keeps its reason (banned, narrowed, a stale sign-in, closed)", async () => {
+  const { owner } = await setUp();
+  for (const refusal of ["prohibition", "authorization", "authentication", "closed"]) {
+    const refusing = (async () =>
+      new Response(JSON.stringify({ error: "forbidden", reason: refusal }), { status: 403 })) as typeof fetch;
+    const refused = createFolderClient({
+      address: ADDRESS,
+      token: owner.token,
+      fetch: refusing,
+      identity: owner.identity,
+    });
+    await expect(refused.folderList()).rejects.toMatchObject({ status: 403, reason: "forbidden", refusal });
+  }
+  const failing = (async () => new Response("{}", { status: 500 })) as typeof fetch;
+  const broken = createFolderClient({ address: ADDRESS, token: owner.token, fetch: failing, identity: owner.identity });
+  const error = await broken.folderList().catch((caught: unknown) => caught);
+  expect((error as { refusal?: string }).refusal).toBeUndefined();
+});
+
 test("sends an item's readable part beside its ciphertext, unencrypted, only when given", async () => {
   const { server, owner, friend, client } = await setUp();
   const own = client(owner);
