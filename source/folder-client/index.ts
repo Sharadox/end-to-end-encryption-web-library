@@ -172,11 +172,21 @@ export function createFolderClient({
         });
         const { id, generation, permission, owner, rotation, invitation } = folder;
         const inviter = await inviterOf(folder.wrap.signingPublicKey, list);
-        folders.push({ id, generation, metadata, permission, owner, rotation, invitation, inviter });
+        folders.push({
+          id,
+          generation,
+          metadata,
+          permission,
+          owner,
+          rotation,
+          invitation,
+          default: folder.default,
+          inviter,
+        });
       }
       return folders;
     },
-    folderCreate: async ({ metadata }) => {
+    folderCreate: async ({ metadata, default: isDefault }) => {
       const id = newId();
       const folderKey = createFolderKey();
       const recipients: (MemberIdentity & { encryptionPublicKey: string })[] = [
@@ -191,7 +201,7 @@ export function createFolderClient({
           ...(await wrapTo(folderKey, id, 1, recipient)),
         });
       const sealed = await encryptFolderMetadata({ metadata, folderId: id, folderKey, generation: 1, signer });
-      await change("folder-create", { id, metadata: sealed, wraps });
+      await change("folder-create", { id, metadata: sealed, wraps, ...(isDefault ? { default: true } : {}) });
       return id;
     },
     folderRename: async ({ folderId, metadata }) => {

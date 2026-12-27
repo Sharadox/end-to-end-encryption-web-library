@@ -18,6 +18,11 @@ export type FolderEntry = {
   rotation: boolean;
   /** Not accepted yet. */
   invitation: boolean;
+  /**
+   * The caller's own default folder (made with `default: true`): its owner is the caller's account (an Access's owner
+   * account). At most one per account; another member of it sees `false`.
+   */
+  default: boolean;
   /** The caller's own wrap of the current generation's key. */
   wrap: FolderWrapEntry;
 };
@@ -65,6 +70,11 @@ export type FolderApiBody = {
     id: string;
     metadata: FolderMetadataSealed;
     wraps: (MemberIdentity & { wrappedKey: string; signature: string })[];
+    /**
+     * Makes it the owner account's default folder (the one a product opens first, Calendar's "Personal"), at most one
+     * per account: refused as `409 default-exists` when the account has one already, and nothing is written.
+     */
+    default?: boolean;
   };
   "folder-rename": { folderId: string; metadata: FolderMetadataSealed };
   "folder-delete": { folderId: string };

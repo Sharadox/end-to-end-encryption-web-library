@@ -1,6 +1,6 @@
 /**
  * Thrown by the folder client when the folder API refuses a request: its HTTP status and the server's reason
- * (`forbidden`, `not-found`, `conflict`, `invalid`, `unauthorized`).
+ * (`forbidden`, `not-found`, `conflict`, `default-exists`, `invalid`, `unauthorized`).
  *
  * @example
  * try { await client.itemCreate(input); } catch (error) { if (error instanceof FolderApiError && error.status === 403) showReadOnly(); }
