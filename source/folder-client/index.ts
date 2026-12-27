@@ -123,6 +123,7 @@ export function createFolderClient({
       content,
       deleted: item.deleted,
       signingPublicKey: item.version.signingPublicKey,
+      ...("readable" in item ? { readable: item.readable } : {}),
     };
   };
   const newId = () => uuidVersion7({ random: randomBytes(10) });

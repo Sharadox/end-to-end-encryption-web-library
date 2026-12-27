@@ -166,6 +166,7 @@ encryptionPublicKey }, signer }): Promise<{ wrappedKey, signature }>`.
   server implementing it (the folder library) must keep the rules of `test-folder-server`. `item-create` and
   `item-write` take an optional `readable` (any JSON value) that is **not encrypted**: the server hands it to the
   product's own tables in the same transaction as the item; a write without it leaves the stored one as it was.
+  `ItemEntry.readable` (optional) is what the server holds of it, returned by `item-list` and `item-read`.
 
 ### `folder-client`
 
@@ -177,7 +178,8 @@ encryptionPublicKey }, signer }): Promise<{ wrappedKey, signature }>`.
   `itemWrite({ itemId, content, readable? })`, `itemMove`, `itemDelete`, `itemRestore`. Items and metadata are plain JSON in and out; ids are
   UUIDv7 made in the client. A wrap signed by someone who isn't a member, or anything changed, is refused
   (`SignatureError`, `DecryptionError`); a refusal of the server is a `FolderApiError` (`status`, `reason`).
-- `readable` is **not end-to-end encrypted**: it is sent beside the ciphertext as it is, for what the server must
+- `readable` is **not end-to-end encrypted**: it is sent beside the ciphertext as it is (and `itemList` and
+  `itemRead` give it back as each `Item`'s `readable`, unsigned, as the server sent it, left out when there is none), for what the server must
   read (Sharadox Calendar's event times, so it can send reminders). Keep it to that, and show it in the interface
   with the Not Encrypted badge and its reason ("Event times stay readable so we can send your reminders.").
 - Trust: a signature is accepted from the identity itself and from the folder's members as the server lists them;

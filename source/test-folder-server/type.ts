@@ -14,7 +14,7 @@ export type TestFolderServer = {
   storedItem: (itemId: string) => ItemEntry;
   /**
    * The readable part (not encrypted) an item's last create or write sent, `undefined` when none did; it throws for
-   * an unknown item. The API returns it nowhere: a product's own tables hold it.
+   * an unknown item. Reads (`item-list`, `item-read`) return it as the entry's `readable`, left out when none was sent.
    */
   storedReadable: (itemId: string) => unknown;
   /** A malicious server swapping two items' ciphertexts. */

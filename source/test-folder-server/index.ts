@@ -105,6 +105,7 @@ export function createTestFolderServer(): TestFolderServer {
     generation,
     version,
     deleted,
+    ...(readables.has(id) ? { readable: readables.get(id) } : {}),
   });
 
   const read = (route: string, caller: MemberIdentity, query: URLSearchParams): unknown => {

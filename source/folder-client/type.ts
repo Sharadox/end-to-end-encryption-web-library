@@ -29,8 +29,19 @@ export type Folder = {
 /** A member, with the fingerprint to compare. */
 export type Member = MemberEntry & { fingerprint: string };
 
-/** An item, its content decrypted. */
-export type Item = { id: string; folderId: string; content: unknown; deleted: boolean; signingPublicKey: string };
+/**
+ * An item, its content decrypted. `readable` is passed through as the server sent it and is NOT encrypted (nor
+ * signed): the server could have changed it. Show it with the Not Encrypted badge and its reason; it is left out when
+ * the server holds none for the item.
+ */
+export type Item = {
+  id: string;
+  folderId: string;
+  content: unknown;
+  deleted: boolean;
+  signingPublicKey: string;
+  readable?: unknown;
+};
 
 /** A page of items. */
 export type ItemPage = { items: Item[]; nextCursor: string | null };

@@ -43,8 +43,18 @@ export type PublicKeyEntry = MemberIdentity & {
   signingPublicKey: string;
 };
 
-/** One item (`GET /api/item/list`, `/api/item/read`). */
-export type ItemEntry = { id: string; folderId: string; generation: number; version: ItemVersion; deleted: boolean };
+/**
+ * One item (`GET /api/item/list`, `/api/item/read`). `readable` is its part that is NOT encrypted, as the product's
+ * server holds it (Calendar's event times); left out when the product keeps none for the item.
+ */
+export type ItemEntry = {
+  id: string;
+  folderId: string;
+  generation: number;
+  version: ItemVersion;
+  deleted: boolean;
+  readable?: unknown;
+};
 
 /** A page of items. */
 export type ItemPage = { items: ItemEntry[]; nextCursor: string | null };

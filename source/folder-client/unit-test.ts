@@ -254,6 +254,11 @@ test("sends an item's readable part beside its ciphertext, unencrypted, only whe
   const moved = { startsAt: "2027-01-05T10:00:00Z", endsAt: "2027-01-05T11:00:00Z" };
   await own.itemWrite({ itemId, content: { title: "Dentist (moved)" }, readable: moved });
   expect(server.storedReadable(itemId)).toEqual(moved);
+  expect((await own.itemRead({ itemId })).readable).toEqual(moved);
+  expect("readable" in (await own.itemRead({ itemId: plain }))).toBe(false);
+  const page = await own.itemList({ folderId });
+  expect(page.items.map((item) => item.readable)).toEqual([moved, undefined]);
+  expect("readable" in page.items[1]!).toBe(false);
   await own.memberAdd({ folderId, identifier: "friend", permission: { write: false, delete: false, share: false } });
   await client(friend).memberAccept({ folderId });
   await expect(client(friend).itemWrite({ itemId, content: {}, readable: { startsAt: "never" } })).rejects.toThrow(
