@@ -47,6 +47,8 @@ export type Folder = {
   owner: boolean;
   rotation: boolean;
   invitation: boolean;
+  /** The caller's own default folder (see `folderCreate`'s `default`). */
+  default: boolean;
   /** Who invited the caller: the member who signed the caller's folder key (see `FolderInviter`). */
   inviter: FolderInviter;
 };
@@ -82,7 +84,21 @@ export type FolderClient = {
    * folder.inviter.fingerprint; // "3F2A 91C0 …": compare it with the inviter's own
    */
   folderList: () => Promise<Folder[]>;
-  folderCreate: (input: { metadata: unknown }) => Promise<string>;
+  /**
+   * Makes a folder, the identity's account its owner (an Access's owner account), and answers its id. With
+   * `default: true` it becomes that account's default folder, at most one per account, even when several tabs or
+   * devices make it at once: another is refused with a `FolderApiError` of status 409 and reason `default-exists`,
+   * after which the list's `default` finds the one there is.
+   *
+   * @example
+   * const id = await client
+   *   .folderCreate({ metadata: { name: "Personal" }, default: true })
+   *   .catch(async (error) => {
+   *     if (!(error instanceof FolderApiError) || error.reason !== "default-exists") throw error;
+   *     return (await client.folderList()).find((folder) => folder.default)!.id;
+   *   });
+   */
+  folderCreate: (input: { metadata: unknown; default?: boolean }) => Promise<string>;
   folderRename: (input: { folderId: string; metadata: unknown }) => Promise<void>;
   folderDelete: (input: { folderId: string }) => Promise<void>;
   /** The folder's current key, opened for this identity (for a product's own encryption needs). */

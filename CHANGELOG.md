@@ -2,6 +2,10 @@
 
 What changed in each version of `@sharadox/end-to-end-encryption-web-library`, newest first.
 
+## 0.3.0
+
+One default folder per account: folder-create takes default: true (a second refused as 409 default-exists, nothing written), FolderEntry and the client's Folder carry default, folderCreate({ metadata, default? }) passes it through, and the reference server keeps the rule.
+
 ## 0.2.0
 
 Every folder from folderList names its inviter: the signing key and fingerprint of whoever signed the caller's folder key, and the member holding that key when the member list shows it.

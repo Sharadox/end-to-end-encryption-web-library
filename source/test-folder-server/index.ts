@@ -57,9 +57,14 @@ export function createTestFolderServer(): TestFolderServer {
   const folders = new Map<string, Folder>();
   const items = new Map<string, Item>();
   const readables = new Map<string, unknown>();
+  /** Each account's default folder, by the account's identifier. */
+  const defaults = new Map<string, string>();
   let counter = 0;
   const key = ({ kind, identifier }: MemberIdentity) => `${kind}:${identifier}`;
   const same = (one: MemberIdentity, two: MemberIdentity) => key(one) === key(two);
+  /** The account a caller acts for: its own, or an Access's owner account. */
+  const accountOf = (caller: MemberIdentity) =>
+    caller.kind === "account" ? caller.identifier : accessOwner.get(caller.identifier)!;
 
   const addUser = async (identity: MemberIdentity): Promise<TestFolderUser> => {
     const { account } = await createAccount({ accountId: identity.identifier });
@@ -124,6 +129,7 @@ export function createTestFolderServer(): TestFolderServer {
               owner: own.owner,
               rotation: target.rotation,
               invitation: own.invitation,
+              default: defaults.get(accountOf(caller)) === target.id,
               wrap: {
                 wrappedKey: wrap.wrappedKey,
                 signature: wrap.signature,
@@ -171,7 +177,7 @@ export function createTestFolderServer(): TestFolderServer {
       ? { kind: (query.get("kind") ?? "account") as MemberIdentity["kind"], identifier }
       : {
           kind: "account",
-          identifier: caller.kind === "account" ? caller.identifier : accessOwner.get(caller.identifier)!,
+          identifier: accountOf(caller),
         };
     return { ...target, generation: 1, ...publicKeys(target) };
   };
@@ -184,9 +190,11 @@ export function createTestFolderServer(): TestFolderServer {
     const body = input as FolderApiBody[keyof FolderApiBody] & Record<string, never>;
     switch (route) {
       case "folder-create": {
-        const { id, metadata, wraps } = body as FolderApiBody["folder-create"];
+        const { id, metadata, wraps, default: isDefault } = body as FolderApiBody["folder-create"];
         if (folders.has(id) || !wraps.some((wrap) => same(wrap, caller))) throw new Answer(409, "conflict");
-        const ownerAccount = caller.kind === "account" ? caller.identifier : accessOwner.get(caller.identifier)!;
+        const ownerAccount = accountOf(caller);
+        if (isDefault && defaults.has(ownerAccount)) throw new Answer(409, "default-exists");
+        if (isDefault) defaults.set(ownerAccount, id);
         const members = wraps.map((wrap): Member => ({
           kind: wrap.kind,
           identifier: wrap.identifier,
@@ -211,6 +219,7 @@ export function createTestFolderServer(): TestFolderServer {
         const target = folder((body as FolderApiBody["folder-delete"]).folderId);
         allowed(target, caller, undefined, true);
         folders.delete(target.id);
+        for (const [account, folderId] of defaults) if (folderId === target.id) defaults.delete(account);
         for (const [id, one] of items) if (one.folderId === target.id) items.delete(id);
         return {};
       }

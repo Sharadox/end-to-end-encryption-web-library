@@ -167,11 +167,16 @@ encryptionPublicKey }, signer }): Promise<{ wrappedKey, signature }>`.
   `item-write` take an optional `readable` (any JSON value) that is **not encrypted**: the server hands it to the
   product's own tables in the same transaction as the item; a write without it leaves the stored one as it was.
   `ItemEntry.readable` (optional) is what the server holds of it, returned by `item-list` and `item-read`.
+  `folder-create` takes an optional `default: true`: the folder becomes its owner account's **default folder** (the
+  one a product opens first, Calendar's "Personal"), at most one per account, enforced by the server even when two
+  tabs make it at once; another is refused with `409 { "error": "default-exists" }` and nothing is written.
+  `FolderEntry.default` is `true` on the caller's own default folder (an Access sees its owner account's), `false`
+  for every other member of it.
 
 ### `folder-client`
 
 - `createFolderClient({ address, token?, fetch?, identity: { kind, identifier, keypairs } }): FolderClient`, with
-  `folderList`, `folderCreate({ metadata })`, `folderRename`, `folderDelete`, `folderKey`, `memberList` (each with its
+  `folderList` (each `Folder` with `default`), `folderCreate({ metadata, default? })`, `folderRename`, `folderDelete`, `folderKey`, `memberList` (each with its
   `fingerprint`), `memberAdd({ folderId, identifier, kind?, permission })`, `memberAccept`, `memberSet`,
   `memberRemove` (removes, then rotates the folder key: every remaining member gets the next generation, every item
   key is rewrapped), `itemList({ folderId, cursor?, limit? })`, `itemRead`, `itemCreate({ folderId, content, readable? })`,
@@ -182,6 +187,19 @@ encryptionPublicKey }, signer }): Promise<{ wrappedKey, signature }>`.
   `itemRead` give it back as each `Item`'s `readable`, unsigned, as the server sent it, left out when there is none), for what the server must
   read (Sharadox Calendar's event times, so it can send reminders). Keep it to that, and show it in the interface
   with the Not Encrypted badge and its reason ("Event times stay readable so we can send your reminders.").
+- **One default folder per account:** `folderCreate({ metadata, default: true })` makes the account's default folder
+  once; when it already exists (another tab or device made it first) it throws a `FolderApiError` with status 409 and
+  reason `default-exists`, and `folderList` finds the one there is by `default`:
+
+  ```ts
+  const personal = await client
+    .folderCreate({ metadata: { name: "Personal" }, default: true })
+    .catch(async (error: unknown) => {
+      if (!(error instanceof FolderApiError) || error.reason !== "default-exists") throw error;
+      return (await client.folderList()).find((folder) => folder.default)!.id;
+    });
+  ```
+
 - Trust: a signature is accepted from the identity itself and from the folder's members as the server lists them;
   compare fingerprints to be sure of who they are.
 - Each `Folder` from `folderList` carries its `inviter: { signingPublicKey, fingerprint, memberId? }`: **who signed
@@ -201,7 +219,7 @@ encryptionPublicKey }, signer }): Promise<{ wrappedKey, signature }>`.
 ### `test-folder-server`
 
 - `createTestFolderServer()`: an in-memory folder API (`fetch`) with the real permission rules (owner, write,
-  delete, share, invitations, rotations), `addAccount(identifier)`, `addAccess(identifier, ownerAccount)`, and a
+  delete, share, invitations, rotations, one default folder per account), `addAccount(identifier)`, `addAccess(identifier, ownerAccount)`, and a
   malicious server's tricks (`swapItemVersions`, `forgeWrap`) to test that clients refuse them. `stored()`,
   `storedItem(itemId)` and `storedReadable(itemId)` (an item's readable part, `undefined` when none was sent) show
   what it holds.

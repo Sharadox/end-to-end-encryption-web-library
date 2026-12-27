@@ -319,3 +319,52 @@ test("a folder's inviter has no member identifier when the server leaves the sig
     }),
   });
 });
+
+test("one default folder per account: made once, marked in the list, refused as default-exists after", async () => {
+  const { server, owner, friend, agent, client } = await setUp();
+  const own = client(owner);
+  const bot = client(agent);
+  const personal = await own.folderCreate({ metadata: { name: "Personal" }, default: true });
+  const other = await own.folderCreate({ metadata: { name: "Work" } });
+  const refused = await own
+    .folderCreate({ metadata: { name: "Personal" }, default: true })
+    .catch((caught: unknown) => caught);
+  expect(refused).toBeInstanceOf(FolderApiError);
+  expect(refused).toMatchObject({ status: 409, reason: "default-exists" });
+  await expect(bot.folderCreate({ metadata: { name: "Agent's" }, default: true })).rejects.toMatchObject({
+    status: 409,
+    reason: "default-exists",
+  });
+  expect((await own.folderList()).map((folder) => [folder.id, folder.default])).toEqual([
+    [personal, true],
+    [other, false],
+  ]);
+  expect((server.stored() as { folders: unknown[] }).folders).toHaveLength(2);
+  await own.memberAdd({
+    folderId: personal,
+    identifier: "friend",
+    permission: { write: true, delete: false, share: false },
+  });
+  expect((await client(friend).folderList())[0]).toMatchObject({ id: personal, default: false });
+  await own.folderDelete({ folderId: other });
+  expect((await own.folderList()).map((folder) => [folder.id, folder.default])).toEqual([[personal, true]]);
+  await own.folderDelete({ folderId: personal });
+  const made = await bot.folderCreate({ metadata: { name: "Agent's" }, default: true });
+  expect((await own.folderList()).find((folder) => folder.id === made)).toMatchObject({ default: true });
+  expect((await bot.folderList())[0]).toMatchObject({ id: made, default: true });
+});
+
+test("two default folders made at once leave exactly one", async () => {
+  const { owner, client } = await setUp();
+  const own = client(owner);
+  const results = await Promise.allSettled([
+    own.folderCreate({ metadata: { name: "Personal" }, default: true }),
+    own.folderCreate({ metadata: { name: "Personal" }, default: true }),
+  ]);
+  expect(results.map((result) => result.status).sort()).toEqual(["fulfilled", "rejected"]);
+  expect((results.find((result) => result.status === "rejected") as PromiseRejectedResult).reason).toMatchObject({
+    status: 409,
+    reason: "default-exists",
+  });
+  expect((await own.folderList()).filter((folder) => folder.default)).toHaveLength(1);
+});
