@@ -1,4 +1,6 @@
 import { expect, test } from "vitest";
+import { encodeBase64Url } from "@sharadox/end-to-end-encryption-web-library/base-64-url";
+import { fingerprint } from "@sharadox/end-to-end-encryption-web-library/fingerprint";
 import { decryptItem } from "@sharadox/end-to-end-encryption-web-library/item-encrypt";
 import { createFolderClient } from "@sharadox/end-to-end-encryption-web-library/folder-client";
 import { FolderApiError } from "@sharadox/end-to-end-encryption-web-library/folder-api-error";
@@ -265,4 +267,55 @@ test("sends an item's readable part beside its ciphertext, unencrypted, only whe
     FolderApiError,
   );
   expect(server.storedReadable(itemId)).toEqual(moved);
+});
+
+test("a folder names who signed the caller's key: the owner for their own folders, the member who invited them otherwise", async () => {
+  const { server, owner, friend, client } = await setUp();
+  const guest = await server.addAccount("guest");
+  const own = client(owner);
+  const theirs = client(friend);
+  const folderId = await own.folderCreate({ metadata: { name: "Family" } });
+  const ownerPrint = await fingerprint({
+    encryptionPublicKey: owner.identity.keypairs.encryption.publicKey,
+    signingPublicKey: owner.identity.keypairs.signing.publicKey,
+  });
+  const ownerMember = (await own.memberList({ folderId })).find((member) => member.identifier === "owner")!;
+  expect((await own.folderList())[0]!.inviter).toEqual({
+    signingPublicKey: encodeBase64Url(owner.identity.keypairs.signing.publicKey),
+    fingerprint: ownerPrint,
+    memberId: ownerMember.id,
+  });
+  await own.memberAdd({ folderId, identifier: "friend", permission: { write: true, delete: false, share: true } });
+  await theirs.memberAccept({ folderId });
+  await theirs.memberAdd({ folderId, identifier: "guest", permission: { write: false, delete: false, share: false } });
+  const friendMember = (await own.memberList({ folderId })).find((member) => member.identifier === "friend")!;
+  const invited = (await client(guest).folderList())[0]!;
+  expect(invited).toMatchObject({ id: folderId, invitation: true });
+  expect(invited.inviter).toEqual({
+    signingPublicKey: encodeBase64Url(friend.identity.keypairs.signing.publicKey),
+    fingerprint: friendMember.fingerprint,
+    memberId: friendMember.id,
+  });
+  expect(invited.inviter.fingerprint).not.toBe(ownerPrint);
+  expect((await theirs.folderList())[0]!.inviter).toMatchObject({ fingerprint: ownerPrint, memberId: ownerMember.id });
+});
+
+test("a folder's inviter has no member identifier when the server leaves the signer out of the member list", async () => {
+  const { server, owner, client } = await setUp();
+  const folderId = await client(owner).folderCreate({ metadata: { name: "Personal" } });
+  const hiding = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const response = await server.fetch(input, init);
+    if (!String(input).includes("/api/folder/member/list")) return response;
+    return new Response(JSON.stringify({ members: [] }), { status: 200 });
+  }) as typeof fetch;
+  const fooled = createFolderClient({ address: ADDRESS, token: owner.token, fetch: hiding, identity: owner.identity });
+  const folder = (await fooled.folderList())[0]!;
+  expect(folder.id).toBe(folderId);
+  expect(folder.inviter).toEqual({
+    signingPublicKey: encodeBase64Url(owner.identity.keypairs.signing.publicKey),
+    fingerprint: await fingerprint({
+      encryptionPublicKey: owner.identity.keypairs.encryption.publicKey,
+      signingPublicKey: owner.identity.keypairs.signing.publicKey,
+    }),
+  });
 });

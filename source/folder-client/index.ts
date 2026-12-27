@@ -15,6 +15,7 @@ import type {
 import type {
   FolderClient,
   FolderClientOptions,
+  FolderInviter,
   Item,
   Member,
 } from "@sharadox/end-to-end-encryption-web-library/folder-client/type";
@@ -95,9 +96,9 @@ export function createFolderClient({
     if (!found) throw new FolderApiError(404, "not-found");
     return found;
   };
-  const open = async (folder: FolderEntry) => {
+  const open = async (folder: FolderEntry, known?: Set<string>) => {
     const signers =
-      folder.wrap.signingPublicKey === ownSigningKey ? new Set([ownSigningKey]) : await trusted(folder.id);
+      folder.wrap.signingPublicKey === ownSigningKey ? new Set([ownSigningKey]) : (known ?? (await trusted(folder.id)));
     if (!signers.has(folder.wrap.signingPublicKey)) throw new SignatureError();
     const folderKey = await openFolderKey({
       wrap: folder.wrap,
@@ -107,6 +108,18 @@ export function createFolderClient({
       signerPublicKey: decodeBase64Url(folder.wrap.signingPublicKey),
     });
     return { folderId: folder.id, folderKey, generation: folder.generation };
+  };
+  const inviterOf = async (signingPublicKey: string, list: MemberEntry[]): Promise<FolderInviter> => {
+    const member = list.find((one) => one.signingPublicKey === signingPublicKey);
+    const encryptionPublicKey =
+      signingPublicKey === ownSigningKey
+        ? identity.keypairs.encryption.publicKey
+        : decodeBase64Url(member!.encryptionPublicKey);
+    return {
+      signingPublicKey,
+      fingerprint: await fingerprint({ encryptionPublicKey, signingPublicKey: decodeBase64Url(signingPublicKey) }),
+      ...(member ? { memberId: member.id } : {}),
+    };
   };
   const decrypt = async (item: ItemEntry, signers?: Set<string>): Promise<Item> => {
     const place = await open(await entry(item.folderId));
@@ -149,15 +162,17 @@ export function createFolderClient({
     folderList: async () => {
       const folders = [];
       for (const folder of await entries()) {
-        const place = await open(folder);
-        const signers = await trusted(folder.id);
+        const list = await members(folder.id);
+        const signers = new Set([ownSigningKey, ...list.map((member) => member.signingPublicKey)]);
+        const place = await open(folder, signers);
         const metadata = await decryptFolderMetadata({
           sealed: folder.metadata,
           ...place,
           isTrustedSigner: (key) => signers.has(key),
         });
         const { id, generation, permission, owner, rotation, invitation } = folder;
-        folders.push({ id, generation, metadata, permission, owner, rotation, invitation });
+        const inviter = await inviterOf(folder.wrap.signingPublicKey, list);
+        folders.push({ id, generation, metadata, permission, owner, rotation, invitation, inviter });
       }
       return folders;
     },
