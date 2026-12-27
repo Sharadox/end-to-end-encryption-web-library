@@ -43,8 +43,18 @@ export type PublicKeyEntry = MemberIdentity & {
   signingPublicKey: string;
 };
 
-/** One item (`GET /api/item/list`, `/api/item/read`). */
-export type ItemEntry = { id: string; folderId: string; generation: number; version: ItemVersion; deleted: boolean };
+/**
+ * One item (`GET /api/item/list`, `/api/item/read`). `readable` is its part that is NOT encrypted, as the product's
+ * server holds it (Calendar's event times); left out when the product keeps none for the item.
+ */
+export type ItemEntry = {
+  id: string;
+  folderId: string;
+  generation: number;
+  version: ItemVersion;
+  deleted: boolean;
+  readable?: unknown;
+};
 
 /** A page of items. */
 export type ItemPage = { items: ItemEntry[]; nextCursor: string | null };
@@ -75,8 +85,13 @@ export type FolderApiBody = {
     wraps: { memberId: string; wrappedKey: string; signature: string }[];
     items: { itemId: string; wrappedKey: string }[];
   };
-  "item-create": { id: string; folderId: string; generation: number; version: ItemVersion };
-  "item-write": { itemId: string; generation: number; version: ItemVersion };
+  /**
+   * `readable` is the item's optional part that is NOT encrypted (any JSON value), which the server stores in the
+   * product's own tables in the same transaction (Calendar's event times, for reminders).
+   */
+  "item-create": { id: string; folderId: string; generation: number; version: ItemVersion; readable?: unknown };
+  /** `readable` replaces the item's readable part; left out, the stored one stays. */
+  "item-write": { itemId: string; generation: number; version: ItemVersion; readable?: unknown };
   "item-move": { itemId: string; folderId: string; generation: number; wrappedKey: string };
   "item-delete": { itemId: string };
   "item-restore": { itemId: string };

@@ -160,3 +160,29 @@ test("an account's own public keys, a folder created twice or without the creato
   });
   expect(await response.json()).toEqual({ folders: [] });
 });
+
+test("stores an item's readable part from a create or a write, keeps it when a write has none, returns it in reads, and holds none for an unknown item", async () => {
+  const { server, owner, own, folderId } = await setUp();
+  const itemId = await own.itemCreate({ folderId, content: {} });
+  const version = server.storedItem(itemId).version;
+  expect(server.storedReadable(itemId)).toBeUndefined();
+  const id = "0190a000-0000-7000-8000-000000000001";
+  expect(
+    (await call(server, owner.token, "/api/item/create", { id, folderId, generation: 1, version, readable: [1, 2] }))
+      .status,
+  ).toBe(200);
+  expect(server.storedReadable(id)).toEqual([1, 2]);
+  expect(
+    (await call(server, owner.token, "/api/item/write", { itemId: id, generation: 1, version, readable: null })).status,
+  ).toBe(200);
+  expect(server.storedReadable(id)).toBeNull();
+  expect((await call(server, owner.token, "/api/item/write", { itemId: id, generation: 1, version })).status).toBe(200);
+  expect(server.storedReadable(id)).toBeNull();
+  expect((await call(server, owner.token, `/api/item/read?item=${id}`)).body).toMatchObject({ id, readable: null });
+  expect("readable" in (await call(server, owner.token, `/api/item/read?item=${itemId}`)).body).toBe(false);
+  const { items } = (await call(server, owner.token, `/api/item/list?folder=${folderId}`)).body as {
+    items: Record<string, unknown>[];
+  };
+  expect(items.map((one) => ("readable" in one ? one.readable : "none"))).toEqual(["none", null]);
+  expect(() => server.storedReadable("missing")).toThrow();
+});

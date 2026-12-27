@@ -238,3 +238,31 @@ test("an error without a reason is still an error", async () => {
   const broken = createFolderClient({ address: ADDRESS, token: owner.token, fetch: failing, identity: owner.identity });
   await expect(broken.folderList()).rejects.toMatchObject({ status: 500, reason: "unknown" });
 });
+
+test("sends an item's readable part beside its ciphertext, unencrypted, only when given", async () => {
+  const { server, owner, friend, client } = await setUp();
+  const own = client(owner);
+  const folderId = await own.folderCreate({ metadata: { name: "Personal" } });
+  const readable = { startsAt: "2027-01-04T10:00:00Z", endsAt: "2027-01-04T11:00:00Z" };
+  const itemId = await own.itemCreate({ folderId, content: { title: "Dentist" }, readable });
+  expect(server.storedReadable(itemId)).toEqual(readable);
+  expect(JSON.stringify(server.stored())).not.toContain("Dentist");
+  const plain = await own.itemCreate({ folderId, content: { title: "Plain" } });
+  expect(server.storedReadable(plain)).toBeUndefined();
+  await own.itemWrite({ itemId, content: { title: "Dentist (moved)" } });
+  expect(server.storedReadable(itemId)).toEqual(readable);
+  const moved = { startsAt: "2027-01-05T10:00:00Z", endsAt: "2027-01-05T11:00:00Z" };
+  await own.itemWrite({ itemId, content: { title: "Dentist (moved)" }, readable: moved });
+  expect(server.storedReadable(itemId)).toEqual(moved);
+  expect((await own.itemRead({ itemId })).readable).toEqual(moved);
+  expect("readable" in (await own.itemRead({ itemId: plain }))).toBe(false);
+  const page = await own.itemList({ folderId });
+  expect(page.items.map((item) => item.readable)).toEqual([moved, undefined]);
+  expect("readable" in page.items[1]!).toBe(false);
+  await own.memberAdd({ folderId, identifier: "friend", permission: { write: false, delete: false, share: false } });
+  await client(friend).memberAccept({ folderId });
+  await expect(client(friend).itemWrite({ itemId, content: {}, readable: { startsAt: "never" } })).rejects.toThrow(
+    FolderApiError,
+  );
+  expect(server.storedReadable(itemId)).toEqual(moved);
+});

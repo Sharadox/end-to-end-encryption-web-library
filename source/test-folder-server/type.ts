@@ -12,6 +12,11 @@ export type TestFolderServer = {
   /** Everything the server holds, to check it holds no plaintext. */
   stored: () => unknown;
   storedItem: (itemId: string) => ItemEntry;
+  /**
+   * The readable part (not encrypted) an item's last create or write sent, `undefined` when none did; it throws for
+   * an unknown item. Reads (`item-list`, `item-read`) return it as the entry's `readable`, left out when none was sent.
+   */
+  storedReadable: (itemId: string) => unknown;
   /** A malicious server swapping two items' ciphertexts. */
   swapItemVersions: (one: string, two: string) => void;
   /** A malicious server forging a member's wrap. */

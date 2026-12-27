@@ -56,6 +56,7 @@ export function createTestFolderServer(): TestFolderServer {
   const tokens = new Map<string, MemberIdentity>();
   const folders = new Map<string, Folder>();
   const items = new Map<string, Item>();
+  const readables = new Map<string, unknown>();
   let counter = 0;
   const key = ({ kind, identifier }: MemberIdentity) => `${kind}:${identifier}`;
   const same = (one: MemberIdentity, two: MemberIdentity) => key(one) === key(two);
@@ -104,6 +105,7 @@ export function createTestFolderServer(): TestFolderServer {
     generation,
     version,
     deleted,
+    ...(readables.has(id) ? { readable: readables.get(id) } : {}),
   });
 
   const read = (route: string, caller: MemberIdentity, query: URLSearchParams): unknown => {
@@ -292,6 +294,7 @@ export function createTestFolderServer(): TestFolderServer {
         writable(target, generation);
         if (items.has(id)) throw new Answer(409, "conflict");
         items.set(id, { id, folderId, generation, version, deleted: false, order: (counter += 1) });
+        if ("readable" in body) readables.set(id, body.readable);
         return { id };
       }
       case "item-write": {
@@ -301,6 +304,7 @@ export function createTestFolderServer(): TestFolderServer {
         allowed(target, caller, "write");
         writable(target, generation);
         Object.assign(found, { generation, version });
+        if ("readable" in body) readables.set(itemId, body.readable);
         return {};
       }
       case "item-move": {
@@ -353,8 +357,16 @@ export function createTestFolderServer(): TestFolderServer {
       accessOwner.set(identifier, ownerAccount);
       return addUser({ kind: "access", identifier });
     },
-    stored: () => ({ folders: [...folders.values()], items: [...items.values()] }),
+    stored: () => ({
+      folders: [...folders.values()],
+      items: [...items.values()],
+      readables: Object.fromEntries(readables),
+    }),
     storedItem: (itemId) => entry(item(itemId)),
+    storedReadable: (itemId) => {
+      item(itemId);
+      return readables.get(itemId);
+    },
     swapItemVersions: (one, two) => {
       const first = item(one);
       const second = item(two);

@@ -163,7 +163,10 @@ encryptionPublicKey }, signer }): Promise<{ wrappedKey, signature }>`.
   Reads are `GET` with query parameters (`folder`, `item`, `cursor`, `limit`, `identifier`, `kind`), changes `POST`
   with the JSON bodies typed in `folder-api/type` (`FolderApiBody`); answers are `FolderEntry`, `MemberEntry`,
   `ItemEntry`, `ItemPage`, `PublicKeyEntry`; refusals are `{ "error": "<reason>" }` with 400, 401, 403, 404 or 409. A
-  server implementing it (the folder library) must keep the rules of `test-folder-server`.
+  server implementing it (the folder library) must keep the rules of `test-folder-server`. `item-create` and
+  `item-write` take an optional `readable` (any JSON value) that is **not encrypted**: the server hands it to the
+  product's own tables in the same transaction as the item; a write without it leaves the stored one as it was.
+  `ItemEntry.readable` (optional) is what the server holds of it, returned by `item-list` and `item-read`.
 
 ### `folder-client`
 
@@ -171,10 +174,14 @@ encryptionPublicKey }, signer }): Promise<{ wrappedKey, signature }>`.
   `folderList`, `folderCreate({ metadata })`, `folderRename`, `folderDelete`, `folderKey`, `memberList` (each with its
   `fingerprint`), `memberAdd({ folderId, identifier, kind?, permission })`, `memberAccept`, `memberSet`,
   `memberRemove` (removes, then rotates the folder key: every remaining member gets the next generation, every item
-  key is rewrapped), `itemList({ folderId, cursor?, limit? })`, `itemRead`, `itemCreate({ folderId, content })`,
-  `itemWrite`, `itemMove`, `itemDelete`, `itemRestore`. Items and metadata are plain JSON in and out; ids are
+  key is rewrapped), `itemList({ folderId, cursor?, limit? })`, `itemRead`, `itemCreate({ folderId, content, readable? })`,
+  `itemWrite({ itemId, content, readable? })`, `itemMove`, `itemDelete`, `itemRestore`. Items and metadata are plain JSON in and out; ids are
   UUIDv7 made in the client. A wrap signed by someone who isn't a member, or anything changed, is refused
   (`SignatureError`, `DecryptionError`); a refusal of the server is a `FolderApiError` (`status`, `reason`).
+- `readable` is **not end-to-end encrypted**: it is sent beside the ciphertext as it is (and `itemList` and
+  `itemRead` give it back as each `Item`'s `readable`, unsigned, as the server sent it, left out when there is none), for what the server must
+  read (Sharadox Calendar's event times, so it can send reminders). Keep it to that, and show it in the interface
+  with the Not Encrypted badge and its reason ("Event times stay readable so we can send your reminders.").
 - Trust: a signature is accepted from the identity itself and from the folder's members as the server lists them;
   compare fingerprints to be sure of who they are.
 
@@ -182,7 +189,9 @@ encryptionPublicKey }, signer }): Promise<{ wrappedKey, signature }>`.
 
 - `createTestFolderServer()`: an in-memory folder API (`fetch`) with the real permission rules (owner, write,
   delete, share, invitations, rotations), `addAccount(identifier)`, `addAccess(identifier, ownerAccount)`, and a
-  malicious server's tricks (`swapItemVersions`, `forgeWrap`) to test that clients refuse them.
+  malicious server's tricks (`swapItemVersions`, `forgeWrap`) to test that clients refuse them. `stored()`,
+  `storedItem(itemId)` and `storedReadable(itemId)` (an item's readable part, `undefined` when none was sent) show
+  what it holds.
 
 ### `agent-key-file` (Node)
 

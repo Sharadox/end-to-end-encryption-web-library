@@ -29,8 +29,19 @@ export type Folder = {
 /** A member, with the fingerprint to compare. */
 export type Member = MemberEntry & { fingerprint: string };
 
-/** An item, its content decrypted. */
-export type Item = { id: string; folderId: string; content: unknown; deleted: boolean; signingPublicKey: string };
+/**
+ * An item, its content decrypted. `readable` is passed through as the server sent it and is NOT encrypted (nor
+ * signed): the server could have changed it. Show it with the Not Encrypted badge and its reason; it is left out when
+ * the server holds none for the item.
+ */
+export type Item = {
+  id: string;
+  folderId: string;
+  content: unknown;
+  deleted: boolean;
+  signingPublicKey: string;
+  readable?: unknown;
+};
 
 /** A page of items. */
 export type ItemPage = { items: Item[]; nextCursor: string | null };
@@ -56,8 +67,23 @@ export type FolderClient = {
   memberRemove: (input: { folderId: string; memberId: string }) => Promise<void>;
   itemList: (input: { folderId: string; cursor?: string; limit?: number }) => Promise<ItemPage>;
   itemRead: (input: { itemId: string }) => Promise<Item>;
-  itemCreate: (input: { folderId: string; content: unknown }) => Promise<string>;
-  itemWrite: (input: { itemId: string; content: unknown }) => Promise<void>;
+  /**
+   * Encrypts `content` and creates the item. `readable` (optional, any JSON value) is sent beside the ciphertext and
+   * is NOT encrypted: the server and Sharadox can read it. Use it only for what the server must read (Calendar's
+   * event times, for reminders), and show it in the interface with the Not Encrypted badge and its reason.
+   *
+   * @example
+   * await client.itemCreate({ folderId, content: { title: "Dentist" }, readable: { startsAt: "2027-01-04T10:00:00Z" } });
+   */
+  itemCreate: (input: { folderId: string; content: unknown; readable?: unknown }) => Promise<string>;
+  /**
+   * Encrypts `content` and writes it over the item. `readable` (optional) is NOT encrypted, as in `itemCreate`; left
+   * out, the readable part the server holds stays as it was.
+   *
+   * @example
+   * await client.itemWrite({ itemId, content: { title: "Dentist" }, readable: { startsAt: "2027-01-05T10:00:00Z" } });
+   */
+  itemWrite: (input: { itemId: string; content: unknown; readable?: unknown }) => Promise<void>;
   itemMove: (input: { itemId: string; folderId: string }) => Promise<void>;
   itemDelete: (input: { itemId: string }) => Promise<void>;
   itemRestore: (input: { itemId: string }) => Promise<void>;
