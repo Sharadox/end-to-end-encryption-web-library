@@ -15,6 +15,29 @@ export type FolderClientOptions = {
   identity: FolderIdentity;
 };
 
+/**
+ * Who invited the caller to a folder: whoever signed the caller's own wrap of the folder key ("who signed your key").
+ * The wrap's signature is verified against `signingPublicKey` before the folder opens, and that key must be the
+ * caller's own or a member's, so the server can't put a stranger here. Show it by `fingerprint` for the person to
+ * compare with the inviter's own (`memberList` shows every member's), as the server could still lie about which
+ * member holds a key.
+ */
+export type FolderInviter = {
+  /** The signer's signing public key (base64url), as on the wrap. */
+  signingPublicKey: string;
+  /**
+   * The signer's fingerprint (the `fingerprint` module), the same one `memberList` and `memberAdd` show: from the
+   * caller's own keys when the caller signed it (their own folders), otherwise from the matching member's keys.
+   */
+  fingerprint: string;
+  /**
+   * The folder member whose current signing key is `signingPublicKey`, found in the member list `folderList` reads
+   * anyway. Left out when no member holds that key (only possible for the caller's own key, when the server leaves
+   * the caller out of the list); then `memberList` and a match on `signingPublicKey` is the way to look again.
+   */
+  memberId?: string;
+};
+
 /** A folder, its metadata decrypted. */
 export type Folder = {
   id: string;
@@ -24,6 +47,8 @@ export type Folder = {
   owner: boolean;
   rotation: boolean;
   invitation: boolean;
+  /** Who invited the caller: the member who signed the caller's folder key (see `FolderInviter`). */
+  inviter: FolderInviter;
 };
 
 /** A member, with the fingerprint to compare. */
@@ -48,6 +73,14 @@ export type ItemPage = { items: Item[]; nextCursor: string | null };
 
 /** The folder client: every action of the folder API, with every encryption, check and signature done inside. */
 export type FolderClient = {
+  /**
+   * Every folder the identity belongs to, its metadata decrypted, each with its `inviter` (who signed the caller's
+   * folder key, to show by fingerprint).
+   *
+   * @example
+   * const [folder] = await client.folderList();
+   * folder.inviter.fingerprint; // "3F2A 91C0 …": compare it with the inviter's own
+   */
   folderList: () => Promise<Folder[]>;
   folderCreate: (input: { metadata: unknown }) => Promise<string>;
   folderRename: (input: { folderId: string; metadata: unknown }) => Promise<void>;

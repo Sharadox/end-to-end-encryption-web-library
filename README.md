@@ -184,6 +184,19 @@ encryptionPublicKey }, signer }): Promise<{ wrappedKey, signature }>`.
   with the Not Encrypted badge and its reason ("Event times stay readable so we can send your reminders.").
 - Trust: a signature is accepted from the identity itself and from the folder's members as the server lists them;
   compare fingerprints to be sure of who they are.
+- Each `Folder` from `folderList` carries its `inviter: { signingPublicKey, fingerprint, memberId? }`: **who signed
+  your key**, the signer of the caller's own wrap of the folder key (the owner for folders the caller made, the member
+  with Share who invited them otherwise, an agent's Access for a folder it made for its owner). The wrap's signature is
+  verified against that key before the folder opens, with the same trust rule as above. `fingerprint` is the one
+  `memberList` shows (the caller's own keys when the caller signed it); show the inviter by it, for the person to
+  compare with the inviter's own. `memberId` is the member holding that signing key, from the member list
+  `folderList` reads anyway; it is left out when no member holds it (then look again with `memberList` and a match on
+  `signingPublicKey`).
+
+  ```ts
+  const [folder] = await client.folderList();
+  if (folder.invitation) show(`Invited by the key ${folder.inviter.fingerprint}: compare it with theirs.`);
+  ```
 
 ### `test-folder-server`
 

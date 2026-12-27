@@ -2,6 +2,10 @@
 
 What changed in each version of `@sharadox/end-to-end-encryption-web-library`, newest first.
 
+## 0.2.0
+
+Every folder from folderList names its inviter: the signing key and fingerprint of whoever signed the caller's folder key, and the member holding that key when the member list shows it.
+
 ## 0.1.2
 
 The folder client's itemCreate and itemWrite take an optional readable JSON value, sent beside the ciphertext and NOT encrypted (for what the server must read, like Calendar's event times); the test folder server stores it (storedReadable).
