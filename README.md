@@ -182,7 +182,7 @@ encryptionPublicKey }, signer }): Promise<{ wrappedKey, signature }>`.
   key is rewrapped), `itemList({ folderId, cursor?, limit? })`, `itemRead`, `itemCreate({ folderId, content, readable? })`,
   `itemWrite({ itemId, content, readable? })`, `itemMove`, `itemDelete`, `itemRestore`. Items and metadata are plain JSON in and out; ids are
   UUIDv7 made in the client. A wrap signed by someone who isn't a member, or anything changed, is refused
-  (`SignatureError`, `DecryptionError`); a refusal of the server is a `FolderApiError` (`status`, `reason`).
+  (`SignatureError`, `DecryptionError`); a refusal of the server is a `FolderApiError` (`status`, `reason`, and `refusal`, the account system's reason on a 403: `prohibition`, `authorization`, `authentication`, `closed`).
 - `readable` is **not end-to-end encrypted**: it is sent beside the ciphertext as it is (and `itemList` and
   `itemRead` give it back as each `Item`'s `readable`, unsigned, as the server sent it, left out when there is none), for what the server must
   read (Sharadox Calendar's event times, so it can send reminders). Keep it to that, and show it in the interface

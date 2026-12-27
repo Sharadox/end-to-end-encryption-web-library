@@ -2,6 +2,10 @@
 
 What changed in each version of `@sharadox/end-to-end-encryption-web-library`, newest first.
 
+## 0.4.0
+
+FolderApiError carries refusal, the account system's reason on a 403; the command prints it and its help names the folder Authorizations.
+
 ## 0.3.0
 
 One default folder per account: folder-create takes default: true (a second refused as 409 default-exists, nothing written), FolderEntry and the client's Folder carry default, folderCreate({ metadata, default? }) passes it through, and the reference server keeps the rule.
