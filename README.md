@@ -183,8 +183,13 @@ encryptionPublicKey }, signer }): Promise<{ wrappedKey, signature }>`.
   member's account or Access was deleted, so writes wait until a member who may share runs it; products show a notice
   and run it), `itemList({ folderId, cursor?, limit? })`, `itemRead`, `itemCreate({ folderId, content, readable? })`,
   `itemWrite({ itemId, content, readable? })`, `itemMove`, `itemDelete`, `itemRestore`. Items and metadata are plain JSON in and out; ids are
-  UUIDv7 made in the client. A wrap signed by someone who isn't a member, or anything changed, is refused
-  (`SignatureError`, `DecryptionError`); a refusal of the server is a `FolderApiError` (`status`, `reason`, and `refusal`, the account system's reason on a 403: `prohibition`, `authorization`, `authentication`, `closed`).
+  UUIDv7 made in the client. A wrap signed by someone who isn't a member, or anything changed in it, is refused
+  (`SignatureError`, `DecryptionError`). An item that fails its check (signed by no member's key, or a ciphertext that
+  doesn't open) never closes its folder: `itemList` and `itemRead` give it as an `UnverifiedItem` (`verified: false`,
+  no `content` or `readable`), every other item as an `Item` with `verified: true`; show it as "Can't Be Verified",
+  never anything about its content. A member whose account or Access was deleted stays in `memberList` as
+  `kind: "anonymous"`, `identifier: null`, `former: true`, with its public keys only, so the items it signed still
+  verify; a refusal of the server is a `FolderApiError` (`status`, `reason`, and `refusal`, the account system's reason on a 403: `prohibition`, `authorization`, `authentication`, `closed`).
 - `readable` is **not end-to-end encrypted**: it is sent beside the ciphertext as it is (and `itemList` and
   `itemRead` give it back as each `Item`'s `readable`, unsigned, as the server sent it, left out when there is none), for what the server must
   read (Sharadox Calendar's event times, so it can send reminders). Keep it to that, and show it in the interface
