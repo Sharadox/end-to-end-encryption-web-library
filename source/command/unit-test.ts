@@ -204,3 +204,21 @@ test("a refusal of the account system says its reason", async () => {
   ).toBe(1);
   expect(errors.at(-1)).toBe("403 forbidden prohibition");
 });
+
+test("an agent that may share gives a folder its next key after a member's account was deleted", async () => {
+  const { run, lines, own, server } = await setUp();
+  const folderId = await own.folderCreate({ metadata: { name: "Team" } });
+  await own.memberAdd({
+    folderId,
+    identifier: "agent",
+    kind: "access",
+    permission: { write: true, delete: false, share: true },
+  });
+  expect(await run(["folder-accept", "--folder", folderId])).toBe(0);
+  await server.addAccount("leaves");
+  await own.memberAdd({ folderId, identifier: "leaves", permission: { write: false, delete: false, share: false } });
+  server.deleteMember("leaves");
+  expect(await run(["folder-rotate", "--folder", folderId])).toBe(0);
+  expect(lines.at(-1)).toEqual({ rotated: true });
+  expect((await own.folderList())[0]).toMatchObject({ generation: 2, rotation: false });
+});

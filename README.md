@@ -179,7 +179,9 @@ encryptionPublicKey }, signer }): Promise<{ wrappedKey, signature }>`.
   `folderList` (each `Folder` with `default`), `folderCreate({ metadata, default? })`, `folderRename`, `folderDelete`, `folderKey`, `memberList` (each with its
   `fingerprint`), `memberAdd({ folderId, identifier, kind?, permission })`, `memberAccept`, `memberSet`,
   `memberRemove` (removes, then rotates the folder key: every remaining member gets the next generation, every item
-  key is rewrapped), `itemList({ folderId, cursor?, limit? })`, `itemRead`, `itemCreate({ folderId, content, readable? })`,
+  key is rewrapped), `folderRotate({ folderId })` (the same rotation for a folder whose `rotation` is pending: a
+  member's account or Access was deleted, so writes wait until a member who may share runs it; products show a notice
+  and run it), `itemList({ folderId, cursor?, limit? })`, `itemRead`, `itemCreate({ folderId, content, readable? })`,
   `itemWrite({ itemId, content, readable? })`, `itemMove`, `itemDelete`, `itemRestore`. Items and metadata are plain JSON in and out; ids are
   UUIDv7 made in the client. A wrap signed by someone who isn't a member, or anything changed, is refused
   (`SignatureError`, `DecryptionError`); a refusal of the server is a `FolderApiError` (`status`, `reason`, and `refusal`, the account system's reason on a 403: `prohibition`, `authorization`, `authentication`, `closed`).
@@ -236,7 +238,7 @@ encryptionPublicKey }, signer }): Promise<{ wrappedKey, signature }>`.
 - `runCommand(commandLine, { environment, home?, fetch?, output, error }): Promise<number>`.
 - `end-to-end-encryption key-create --profile calendar --identifier <Access id> --address https://calendar.sharadox.com`,
   then `key-register` (sends the public keys to `/api/access/key/set`), `key-show`, `folder-list`, `folder-create
---metadata '{"name":"Work"}'`, `folder-accept --folder <id>`, `item-list --folder <id>`, `item-read --item <id>`,
+--metadata '{"name":"Work"}'`, `folder-accept --folder <id>`, `folder-rotate --folder <id>`, `item-list --folder <id>`, `item-read --item <id>`,
   `item-create --folder <id> --content '{…}'`, `item-write`, `item-move`, `item-delete`. The Access token comes only
   from `END_TO_END_ENCRYPTION_TOKEN`; every answer is one line of JSON.
 

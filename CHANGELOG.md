@@ -2,6 +2,10 @@
 
 What changed in each version of `@sharadox/end-to-end-encryption-web-library`, newest first.
 
+## 0.5.0
+
+folderRotate gives a folder its next key once a member's account or Access was deleted; the command's folder-rotate does it for agents.
+
 ## 0.4.0
 
 FolderApiError carries refusal, the account system's reason on a 403; the command prints it and its help names the folder Authorizations.
