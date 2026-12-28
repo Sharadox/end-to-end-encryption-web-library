@@ -14,6 +14,7 @@ const USAGE = `usage: end-to-end-encryption <command> [--profile <name>] [option
   key-show                                                            this agent's public keys and fingerprint
   key-register                                                        send the public keys to the product
   folder-list | folder-create --metadata <json> | folder-accept --folder <id>
+  folder-rotate --folder <id>                                         the next key, once a member's account was deleted
   item-list --folder <id> [--cursor <cursor>] | item-read --item <id>
   item-create --folder <id> --content <json> | item-write --item <id> --content <json>
   item-move --item <id> --folder <id> | item-delete --item <id>
@@ -103,6 +104,8 @@ export async function runCommand(
       "folder-create": async (folder) => ({ id: await folder.folderCreate({ metadata: json("metadata") }) }),
       "folder-accept": async (folder) =>
         folder.memberAccept({ folderId: required("folder") }).then(() => ({ accepted: true })),
+      "folder-rotate": async (folder) =>
+        folder.folderRotate({ folderId: required("folder") }).then(() => ({ rotated: true })),
       "item-list": (folder) =>
         folder.itemList({
           folderId: required("folder"),

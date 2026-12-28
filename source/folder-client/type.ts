@@ -114,6 +114,15 @@ export type FolderClient = {
   memberSet: (input: { folderId: string; memberId: string; permission: FolderPermission }) => Promise<void>;
   /** Removes a member, then rotates the folder key so they can't read anything written after. */
   memberRemove: (input: { folderId: string; memberId: string }) => Promise<void>;
+  /**
+   * Gives a folder whose `rotation` is pending its next key: a member's account or Access was deleted (or a removal
+   * stopped halfway), and writes wait until a member who may share does this. Every remaining member gets the new key
+   * and every item's key is rewrapped; a conflict when nothing is pending.
+   *
+   * @example
+   * for (const folder of await client.folderList()) if (folder.rotation && folder.permission.share) await client.folderRotate({ folderId: folder.id });
+   */
+  folderRotate: (input: { folderId: string }) => Promise<void>;
   itemList: (input: { folderId: string; cursor?: string; limit?: number }) => Promise<ItemPage>;
   itemRead: (input: { itemId: string }) => Promise<Item>;
   /**
