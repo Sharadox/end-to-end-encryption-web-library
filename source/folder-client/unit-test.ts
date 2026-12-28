@@ -174,8 +174,24 @@ test("refuses what a server changed: another item's ciphertext, a forged wrap", 
   const folderId = await own.folderCreate({ metadata: { name: "Personal" } });
   const one = await own.itemCreate({ folderId, content: { title: "One" } });
   const two = await own.itemCreate({ folderId, content: { title: "Two" } });
+  const three = await own.itemCreate({ folderId, content: { title: "Three" } });
   server.swapItemVersions(one, two);
-  await expect(own.itemRead({ itemId: one })).rejects.toThrow();
+  // One item that fails its check never closes the folder: it is marked, without its content, and the rest open.
+  expect(await own.itemRead({ itemId: one })).toEqual({
+    id: one,
+    folderId,
+    deleted: false,
+    verified: false,
+    signingPublicKey: expect.any(String),
+  });
+  const page = await own.itemList({ folderId });
+  expect(page.items.map((item) => [item.id, item.verified])).toEqual([
+    [one, false],
+    [two, false],
+    [three, true],
+  ]);
+  expect(page.items.find((item) => item.id === three)).toMatchObject({ content: { title: "Three" } });
+  expect(page.items.filter((item) => !item.verified).every((item) => !("content" in item))).toBe(true);
   const fresh = client(owner);
   server.forgeWrap(folderId, "owner");
   await expect(fresh.folderList()).rejects.toThrow();
@@ -427,4 +443,38 @@ test("the test server's deleted owner takes the folder; a removed member's accou
   await expect(theirs.folderList()).rejects.toThrow(FolderApiError);
   server.deleteMember("owner");
   expect(server.stored()).toMatchObject({ folders: [], items: [] });
+});
+
+test("a member's deleted account stays an anonymous former member: its items still verify, nothing of it but its public keys", async () => {
+  const { server, owner, friend, client } = await setUp();
+  const own = client(owner);
+  const folderId = await own.folderCreate({ metadata: { name: "Family" } });
+  await own.memberAdd({ folderId, identifier: "friend", permission: { write: true, delete: false, share: false } });
+  const theirs = client(friend);
+  await theirs.memberAccept({ folderId });
+  const itemId = await theirs.itemCreate({ folderId, content: { title: "Written by the friend" } });
+  const before = (await own.memberList({ folderId })).find((member) => member.identifier === "friend")!;
+  server.deleteMember("friend");
+  const departed = (await own.memberList({ folderId })).find((member) => member.id === before.id)!;
+  expect(departed).toEqual({
+    id: before.id,
+    kind: "anonymous",
+    identifier: null,
+    encryptionPublicKey: before.encryptionPublicKey,
+    signingPublicKey: before.signingPublicKey,
+    permission: NO_PERMISSION,
+    owner: false,
+    invitation: false,
+    former: true,
+    fingerprint: before.fingerprint,
+  });
+  expect((await own.folderList())[0]).toMatchObject({ rotation: true, generation: 1 });
+  expect((await own.itemList({ folderId })).items).toMatchObject([
+    { id: itemId, verified: true, content: { title: "Written by the friend" } },
+  ]);
+  await expect(own.itemCreate({ folderId, content: { title: "Waits" } })).rejects.toThrow(FolderApiError);
+  await own.folderRotate({ folderId });
+  expect(await own.itemRead({ itemId })).toMatchObject({ verified: true, content: { title: "Written by the friend" } });
+  await own.itemCreate({ folderId, content: { title: "Resumes" } });
+  expect((await own.itemList({ folderId })).items.every((item) => item.verified)).toBe(true);
 });

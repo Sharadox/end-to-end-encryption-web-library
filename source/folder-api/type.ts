@@ -30,8 +30,17 @@ export type FolderEntry = {
 /** Who a member is: an account, or an artificial-intelligence Access. */
 export type MemberIdentity = { kind: "account" | "access"; identifier: string };
 
-/** A folder's member (`GET /api/folder/member/list`); `former` members are kept while items they signed remain. */
-export type MemberEntry = MemberIdentity & {
+/**
+ * A member whose account or Access was deleted: nothing of it is kept but its public keys (and so no identifier), so
+ * the items it signed can still be checked. Always `former`.
+ */
+export type AnonymousMemberIdentity = { kind: "anonymous"; identifier: null };
+
+/**
+ * A folder's member (`GET /api/folder/member/list`); `former` members are kept while items they signed remain, an
+ * `anonymous` one (its account or Access deleted) with its public keys only.
+ */
+export type MemberEntry = (MemberIdentity | AnonymousMemberIdentity) & {
   id: string;
   encryptionPublicKey: string;
   signingPublicKey: string;
