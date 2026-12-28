@@ -76,8 +76,8 @@ export function createFolderClient({
       body: init.body,
       credentials: "include",
     });
-    const body = (await response.json()) as Result & { error?: string };
-    if (!response.ok) throw new FolderApiError(response.status, body.error ?? "unknown");
+    const body = (await response.json()) as Result & { error?: string; reason?: string };
+    if (!response.ok) throw new FolderApiError(response.status, body.error ?? "unknown", body.reason);
     return body;
   };
   const read = <Result>(route: Read, query: Record<string, string | undefined> = {}) =>
@@ -157,6 +157,40 @@ export function createFolderClient({
       },
       signer,
     });
+  /** The folder's next generation: a new key for every remaining member, every item's key rewrapped to it. */
+  const rotate = async (folderId: string) => {
+    const current = await entry(folderId);
+    const old = await open(current);
+    const signers = await trusted(folderId);
+    const metadata = await decryptFolderMetadata({
+      sealed: current.metadata,
+      ...old,
+      isTrustedSigner: (key) => signers.has(key),
+    });
+    const generation = current.generation + 1;
+    const next = { folderId, folderKey: createFolderKey(), generation };
+    const wraps = [];
+    for (const member of (await members(folderId)).filter((one) => !one.former))
+      wraps.push({ memberId: member.id, ...(await wrapTo(next.folderKey, folderId, generation, member)) });
+    const rewrapped = [];
+    let cursor: string | undefined;
+    do {
+      const page = await read<ItemEntryPage>("item-list", { folder: folderId, cursor });
+      for (const item of page.items)
+        rewrapped.push({
+          itemId: item.id,
+          wrappedKey: await rewrapItemKey({
+            wrappedKey: item.version.wrappedKey,
+            itemId: item.id,
+            from: old,
+            to: next,
+          }),
+        });
+      cursor = page.nextCursor ?? undefined;
+    } while (cursor);
+    const sealed = await encryptFolderMetadata({ metadata, ...next, signer });
+    await change("folder-key-rotate", { folderId, generation, metadata: sealed, wraps, items: rewrapped });
+  };
 
   const client: FolderClient = {
     folderList: async () => {
@@ -245,37 +279,10 @@ export function createFolderClient({
       await change("folder-member-set", { folderId, memberId, permission });
     },
     memberRemove: async ({ folderId, memberId }) => {
-      const old = await open(await entry(folderId));
-      const signers = await trusted(folderId);
-      const metadata = await decryptFolderMetadata({
-        sealed: (await entry(folderId)).metadata,
-        ...old,
-        isTrustedSigner: (key) => signers.has(key),
-      });
-      const { generation } = (await change("folder-member-remove", { folderId, memberId })) as { generation: number };
-      const next = { folderId, folderKey: createFolderKey(), generation };
-      const wraps = [];
-      for (const member of (await members(folderId)).filter((one) => !one.former))
-        wraps.push({ memberId: member.id, ...(await wrapTo(next.folderKey, folderId, generation, member)) });
-      const rewrapped = [];
-      let cursor: string | undefined;
-      do {
-        const page = await read<ItemEntryPage>("item-list", { folder: folderId, cursor });
-        for (const item of page.items)
-          rewrapped.push({
-            itemId: item.id,
-            wrappedKey: await rewrapItemKey({
-              wrappedKey: item.version.wrappedKey,
-              itemId: item.id,
-              from: old,
-              to: next,
-            }),
-          });
-        cursor = page.nextCursor ?? undefined;
-      } while (cursor);
-      const sealed = await encryptFolderMetadata({ metadata, ...next, signer });
-      await change("folder-key-rotate", { folderId, generation, metadata: sealed, wraps, items: rewrapped });
+      await change("folder-member-remove", { folderId, memberId });
+      await rotate(folderId);
     },
+    folderRotate: ({ folderId }) => rotate(folderId),
     itemList: async ({ folderId, cursor, limit }) => {
       const page = await read<ItemEntryPage>("item-list", {
         folder: folderId,

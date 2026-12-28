@@ -185,3 +185,40 @@ test("uses the platform's fetch when none is given, and a profile without an add
   }
   expect(seen).toEqual([`${ADDRESS}/api/access/key/set`, `${ADDRESS}/api/folder/list`]);
 });
+
+test("a refusal of the account system says its reason", async () => {
+  const { home } = await setUp();
+  const errors: string[] = [];
+  const refusing = (async () =>
+    new Response(JSON.stringify({ error: "forbidden", reason: "prohibition" }), {
+      status: 403,
+    })) as typeof globalThis.fetch;
+  expect(
+    await runCommand(["folder-list", "--profile", "calendar"], {
+      environment: { END_TO_END_ENCRYPTION_TOKEN: "t" },
+      home,
+      fetch: refusing,
+      output: () => undefined,
+      error: (text) => errors.push(text),
+    }),
+  ).toBe(1);
+  expect(errors.at(-1)).toBe("403 forbidden prohibition");
+});
+
+test("an agent that may share gives a folder its next key after a member's account was deleted", async () => {
+  const { run, lines, own, server } = await setUp();
+  const folderId = await own.folderCreate({ metadata: { name: "Team" } });
+  await own.memberAdd({
+    folderId,
+    identifier: "agent",
+    kind: "access",
+    permission: { write: true, delete: false, share: true },
+  });
+  expect(await run(["folder-accept", "--folder", folderId])).toBe(0);
+  await server.addAccount("leaves");
+  await own.memberAdd({ folderId, identifier: "leaves", permission: { write: false, delete: false, share: false } });
+  server.deleteMember("leaves");
+  expect(await run(["folder-rotate", "--folder", folderId])).toBe(0);
+  expect(lines.at(-1)).toEqual({ rotated: true });
+  expect((await own.folderList())[0]).toMatchObject({ generation: 2, rotation: false });
+});

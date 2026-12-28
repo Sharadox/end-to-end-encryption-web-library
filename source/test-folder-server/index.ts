@@ -97,7 +97,8 @@ export function createTestFolderServer(): TestFolderServer {
     return found;
   };
   const writable = (target: Folder, generation: number) => {
-    if (target.rotation || generation !== target.generation) throw new Answer(409, "conflict");
+    if (target.rotation) throw new Answer(409, "rotation");
+    if (generation !== target.generation) throw new Answer(409, "conflict");
   };
   const item = (id: string) => {
     const found = items.get(id);
@@ -375,6 +376,19 @@ export function createTestFolderServer(): TestFolderServer {
     storedReadable: (itemId) => {
       item(itemId);
       return readables.get(itemId);
+    },
+    deleteMember: (identifier) => {
+      for (const [token, identity] of tokens) if (identity.identifier === identifier) tokens.delete(token);
+      for (const target of [...folders.values()]) {
+        const gone = target.members.filter((one) => one.identifier === identifier);
+        if (gone.some((one) => one.owner)) {
+          folders.delete(target.id);
+          for (const one of [...items.values()]) if (one.folderId === target.id) items.delete(one.id);
+          continue;
+        }
+        if (gone.some((one) => !one.former)) target.rotation = true;
+        target.members = target.members.filter((one) => one.identifier !== identifier);
+      }
     },
     swapItemVersions: (one, two) => {
       const first = item(one);

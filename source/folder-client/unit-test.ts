@@ -8,6 +8,7 @@ import { SignatureError } from "@sharadox/end-to-end-encryption-web-library/sign
 import { createTestFolderServer } from "@sharadox/end-to-end-encryption-web-library/test-folder-server";
 
 const ADDRESS = "https://calendar.example";
+const NO_PERMISSION = { write: false, delete: false, share: false };
 
 const setUp = async () => {
   const server = createTestFolderServer();
@@ -241,6 +242,25 @@ test("an error without a reason is still an error", async () => {
   await expect(broken.folderList()).rejects.toMatchObject({ status: 500, reason: "unknown" });
 });
 
+test("a refusal of the account system keeps its reason (banned, narrowed, a stale sign-in, closed)", async () => {
+  const { owner } = await setUp();
+  for (const refusal of ["prohibition", "authorization", "authentication", "closed"]) {
+    const refusing = (async () =>
+      new Response(JSON.stringify({ error: "forbidden", reason: refusal }), { status: 403 })) as typeof fetch;
+    const refused = createFolderClient({
+      address: ADDRESS,
+      token: owner.token,
+      fetch: refusing,
+      identity: owner.identity,
+    });
+    await expect(refused.folderList()).rejects.toMatchObject({ status: 403, reason: "forbidden", refusal });
+  }
+  const failing = (async () => new Response("{}", { status: 500 })) as typeof fetch;
+  const broken = createFolderClient({ address: ADDRESS, token: owner.token, fetch: failing, identity: owner.identity });
+  const error = await broken.folderList().catch((caught: unknown) => caught);
+  expect((error as { refusal?: string }).refusal).toBeUndefined();
+});
+
 test("sends an item's readable part beside its ciphertext, unencrypted, only when given", async () => {
   const { server, owner, friend, client } = await setUp();
   const own = client(owner);
@@ -367,4 +387,44 @@ test("two default folders made at once leave exactly one", async () => {
     reason: "default-exists",
   });
   expect((await own.folderList()).filter((folder) => folder.default)).toHaveLength(1);
+});
+
+test("a member's deleted account leaves a rotation: writes wait until folderRotate gives the folder its next key", async () => {
+  const { server, owner, friend, agent, client } = await setUp();
+  const own = client(owner);
+  const folderId = await own.folderCreate({ metadata: { name: "Family" } });
+  const itemId = await own.itemCreate({ folderId, content: { title: "Before" } });
+  await own.memberAdd({ folderId, identifier: "friend", permission: { write: true, delete: false, share: false } });
+  await client(friend).memberAccept({ folderId });
+  await own.memberAdd({ folderId, identifier: agent.identity.identifier, kind: "access", permission: NO_PERMISSION });
+  const oldKey = await own.folderKey({ folderId });
+  server.deleteMember("friend");
+  expect((await own.folderList())[0]).toMatchObject({ generation: 1, rotation: true });
+  await expect(own.itemCreate({ folderId, content: { title: "Waits" } })).rejects.toThrow(FolderApiError);
+  await own.folderRotate({ folderId });
+  expect((await own.folderList())[0]).toMatchObject({ generation: 2, rotation: false, metadata: { name: "Family" } });
+  expect((await own.memberList({ folderId })).map((member) => member.identifier)).not.toContain("friend");
+  expect((await own.itemRead({ itemId })).content).toEqual({ title: "Before" });
+  expect(await own.folderKey({ folderId })).not.toEqual(oldKey);
+  await own.itemCreate({ folderId, content: { title: "After" } });
+  // Nothing pending: the server refuses a second rotation.
+  await expect(own.folderRotate({ folderId })).rejects.toThrow(FolderApiError);
+});
+
+test("the test server's deleted owner takes the folder; a removed member's account going leaves no rotation", async () => {
+  const { server, owner, friend, client } = await setUp();
+  const own = client(owner);
+  const kept = await own.folderCreate({ metadata: { name: "Kept" } });
+  const other = await own.folderCreate({ metadata: { name: "Other" } });
+  await own.itemCreate({ folderId: kept, content: { title: "Goes with the owner" } });
+  await own.itemCreate({ folderId: other, content: { title: "So does this one" } });
+  await own.memberAdd({ folderId: kept, identifier: "friend", permission: NO_PERMISSION });
+  const friendMember = (await own.memberList({ folderId: kept })).find((member) => member.identifier === "friend")!;
+  await own.memberRemove({ folderId: kept, memberId: friendMember.id });
+  server.deleteMember("friend");
+  expect((await own.folderList()).map((folder) => folder.rotation)).toEqual([false, false]);
+  const theirs = client(friend);
+  await expect(theirs.folderList()).rejects.toThrow(FolderApiError);
+  server.deleteMember("owner");
+  expect(server.stored()).toMatchObject({ folders: [], items: [] });
 });

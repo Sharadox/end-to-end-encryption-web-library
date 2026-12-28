@@ -14,11 +14,14 @@ const USAGE = `usage: end-to-end-encryption <command> [--profile <name>] [option
   key-show                                                            this agent's public keys and fingerprint
   key-register                                                        send the public keys to the product
   folder-list | folder-create --metadata <json> | folder-accept --folder <id>
+  folder-rotate --folder <id>                                         the next key, once a member's account was deleted
   item-list --folder <id> [--cursor <cursor>] | item-read --item <id>
   item-create --folder <id> --content <json> | item-write --item <id> --content <json>
   item-move --item <id> --folder <id> | item-delete --item <id>
 The Access token is read from END_TO_END_ENCRYPTION_TOKEN (never an option, so it stays off command lines);
-the address from --address, the profile, or END_TO_END_ENCRYPTION_ADDRESS. Every answer is JSON.`;
+the address from --address, the profile, or END_TO_END_ENCRYPTION_ADDRESS. Every answer is JSON.
+A narrowed Access needs the ways it uses of the Actions folder, item, folder-member and account-key (key-register is
+account-key create); a refusal answers its reason (prohibition, authorization, authentication, closed).`;
 
 const OPTIONS = {
   profile: { type: "string", default: "default" },
@@ -101,6 +104,8 @@ export async function runCommand(
       "folder-create": async (folder) => ({ id: await folder.folderCreate({ metadata: json("metadata") }) }),
       "folder-accept": async (folder) =>
         folder.memberAccept({ folderId: required("folder") }).then(() => ({ accepted: true })),
+      "folder-rotate": async (folder) =>
+        folder.folderRotate({ folderId: required("folder") }).then(() => ({ rotated: true })),
       "item-list": (folder) =>
         folder.itemList({
           folderId: required("folder"),
@@ -121,7 +126,11 @@ export async function runCommand(
     output(JSON.stringify(await action(client)));
     return 0;
   } catch (caught) {
-    error(caught instanceof FolderApiError ? `${caught.status} ${caught.reason}` : (caught as Error).message);
+    error(
+      caught instanceof FolderApiError
+        ? [caught.status, caught.reason, caught.refusal].filter(Boolean).join(" ")
+        : (caught as Error).message,
+    );
     return 1;
   }
 }

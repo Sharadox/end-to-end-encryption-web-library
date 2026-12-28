@@ -2,6 +2,18 @@
 
 What changed in each version of `@sharadox/end-to-end-encryption-web-library`, newest first.
 
+## 0.5.1
+
+The test folder server refuses a write during a rotation with the reason rotation, as encrypted-folder-web-library 0.7.0 does.
+
+## 0.5.0
+
+folderRotate gives a folder its next key once a member's account or Access was deleted; the command's folder-rotate does it for agents.
+
+## 0.4.0
+
+FolderApiError carries refusal, the account system's reason on a 403; the command prints it and its help names the folder Authorizations.
+
 ## 0.3.0
 
 One default folder per account: folder-create takes default: true (a second refused as 409 default-exists, nothing written), FolderEntry and the client's Folder carry default, folderCreate({ metadata, default? }) passes it through, and the reference server keeps the rule.

@@ -17,6 +17,12 @@ export type TestFolderServer = {
    * an unknown item. Reads (`item-list`, `item-read`) return it as the entry's `readable`, left out when none was sent.
    */
   storedReadable: (itemId: string) => unknown;
+  /**
+   * Like the database when an account or Access is deleted (encrypted-folder-web-library's migration
+   * `0004-member-delete-rotation`): its token stops working, folders it owns go with their items, and each folder it
+   * was a current member of loses the member and starts a rotation (a removed member's going starts none).
+   */
+  deleteMember: (identifier: string) => void;
   /** A malicious server swapping two items' ciphertexts. */
   swapItemVersions: (one: string, two: string) => void;
   /** A malicious server forging a member's wrap. */
