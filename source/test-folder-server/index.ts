@@ -21,6 +21,8 @@ type Member = MemberIdentity & {
   owner: boolean;
   invitation: boolean;
   former: boolean;
+  /** Its account or Access was deleted: listed with its public keys only (kept here under its old identity). */
+  anonymous?: true;
   wrap?: Wrap;
 };
 type Folder = { id: string; generation: number; metadata: FolderMetadataSealed; rotation: boolean; members: Member[] };
@@ -38,6 +40,7 @@ class Answer extends Error {
 }
 
 const ALL: FolderPermission = { write: true, delete: true, share: true };
+const NONE: FolderPermission = { write: false, delete: false, share: false };
 const ROUTES = Object.fromEntries(Object.entries(FOLDER_API_PATH).map(([route, path]) => [path, route]));
 
 /**
@@ -145,10 +148,9 @@ export function createTestFolderServer(): TestFolderServer {
       const target = folder(query.get("folder")!);
       if (!member(target, caller)) throw new Answer(403, "forbidden");
       return {
-        members: target.members.map(({ id, kind, identifier, permission, owner, invitation, former }) => ({
+        members: target.members.map(({ id, kind, identifier, permission, owner, invitation, former, anonymous }) => ({
           id,
-          kind,
-          identifier,
+          ...(anonymous ? { kind: "anonymous", identifier: null } : { kind, identifier }),
           permission,
           owner,
           invitation,
@@ -387,7 +389,12 @@ export function createTestFolderServer(): TestFolderServer {
           continue;
         }
         if (gone.some((one) => !one.former)) target.rotation = true;
-        target.members = target.members.filter((one) => one.identifier !== identifier);
+        // Kept as an anonymous former member (`0006-member-delete-anonymous`): its public keys only, so the items it
+        // signed still verify; no permission, no wrap.
+        for (const one of gone) {
+          Object.assign(one, { former: true, anonymous: true, permission: { ...NONE }, invitation: false });
+          delete one.wrap;
+        }
       }
     },
     swapItemVersions: (one, two) => {

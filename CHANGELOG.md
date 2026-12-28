@@ -2,6 +2,10 @@
 
 What changed in each version of `@sharadox/end-to-end-encryption-web-library`, newest first.
 
+## 0.6.0
+
+One item that fails its check never closes its folder: itemList and itemRead give it as UnverifiedItem (verified: false, no content), every other item as Item with verified: true. A member whose account or Access was deleted is listed as an anonymous former member (kind anonymous, identifier null) with its public keys only, so its items still verify; the test server's deleteMember keeps it so.
+
 ## 0.5.1
 
 The test folder server refuses a write during a rotation with the reason rotation, as encrypted-folder-web-library 0.7.0 does.

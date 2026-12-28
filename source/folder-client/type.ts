@@ -64,14 +64,32 @@ export type Member = MemberEntry & { fingerprint: string };
 export type Item = {
   id: string;
   folderId: string;
+  /** Its signature checked against a member's key (a current, former or anonymous one) and its content decrypted. */
+  verified: true;
   content: unknown;
   deleted: boolean;
   signingPublicKey: string;
   readable?: unknown;
 };
 
-/** A page of items. */
-export type ItemPage = { items: Item[]; nextCursor: string | null };
+/**
+ * An item that failed its check (a signature by no member's key, or a ciphertext that doesn't open): it never closes
+ * its folder, and it has no content. Show it as "Can't Be Verified", never anything the server says about it.
+ */
+export type UnverifiedItem = {
+  id: string;
+  folderId: string;
+  verified: false;
+  deleted: boolean;
+  signingPublicKey: string;
+  /** Never present: whatever the item holds is not shown (a product reading `content` finds nothing to parse). */
+  content?: undefined;
+  /** Never present, as `content`. */
+  readable?: undefined;
+};
+
+/** A page of items: each one verified, or marked as failing its check. */
+export type ItemPage = { items: (Item | UnverifiedItem)[]; nextCursor: string | null };
 
 /** The folder client: every action of the folder API, with every encryption, check and signature done inside. */
 export type FolderClient = {
@@ -124,7 +142,7 @@ export type FolderClient = {
    */
   folderRotate: (input: { folderId: string }) => Promise<void>;
   itemList: (input: { folderId: string; cursor?: string; limit?: number }) => Promise<ItemPage>;
-  itemRead: (input: { itemId: string }) => Promise<Item>;
+  itemRead: (input: { itemId: string }) => Promise<Item | UnverifiedItem>;
   /**
    * Encrypts `content` and creates the item. `readable` (optional, any JSON value) is sent beside the ciphertext and
    * is NOT encrypted: the server and Sharadox can read it. Use it only for what the server must read (Calendar's

@@ -18,6 +18,7 @@ import type {
   FolderInviter,
   Item,
   Member,
+  UnverifiedItem,
 } from "@sharadox/end-to-end-encryption-web-library/folder-client/type";
 import { createFolderKey, openFolderKey, wrapFolderKey } from "@sharadox/end-to-end-encryption-web-library/folder-key";
 import {
@@ -121,18 +122,27 @@ export function createFolderClient({
       ...(member ? { memberId: member.id } : {}),
     };
   };
-  const decrypt = async (item: ItemEntry, signers?: Set<string>): Promise<Item> => {
+  const decrypt = async (item: ItemEntry, signers?: Set<string>): Promise<Item | UnverifiedItem> => {
     const place = await open(await entry(item.folderId));
     const trust = signers ?? (await trusted(item.folderId));
-    const content = await decryptItem({
-      version: item.version,
-      ...place,
-      itemId: item.id,
-      isTrustedSigner: (key) => trust.has(key),
-    });
+    let content: unknown;
+    try {
+      content = await decryptItem({
+        version: item.version,
+        ...place,
+        itemId: item.id,
+        isTrustedSigner: (key) => trust.has(key),
+      });
+    } catch {
+      // One item failing its check (SignatureError, DecryptionError, or a version that doesn't even parse) never
+      // closes its folder: it is marked, and nothing of it is shown. decryptItem only reads the version it is given.
+      const { id, folderId, deleted } = item;
+      return { id, folderId, verified: false, deleted, signingPublicKey: item.version.signingPublicKey };
+    }
     return {
       id: item.id,
       folderId: item.folderId,
+      verified: true,
       content,
       deleted: item.deleted,
       signingPublicKey: item.version.signingPublicKey,
@@ -170,7 +180,11 @@ export function createFolderClient({
     const generation = current.generation + 1;
     const next = { folderId, folderKey: createFolderKey(), generation };
     const wraps = [];
-    for (const member of (await members(folderId)).filter((one) => !one.former))
+    // Former members (an anonymous one always is) get no key of the next generation.
+    const remaining = (await members(folderId)).filter(
+      (one): one is MemberEntry & MemberIdentity => !one.former && one.kind !== "anonymous",
+    );
+    for (const member of remaining)
       wraps.push({ memberId: member.id, ...(await wrapTo(next.folderKey, folderId, generation, member)) });
     const rewrapped = [];
     let cursor: string | undefined;
