@@ -2,6 +2,10 @@
 
 What changed in each version of `@sharadox/end-to-end-encryption-web-library`, newest first.
 
+## 0.5.1
+
+The test folder server refuses a write during a rotation with the reason rotation, as encrypted-folder-web-library 0.7.0 does.
+
 ## 0.5.0
 
 folderRotate gives a folder its next key once a member's account or Access was deleted; the command's folder-rotate does it for agents.

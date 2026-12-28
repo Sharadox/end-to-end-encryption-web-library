@@ -1,6 +1,6 @@
 /**
  * Thrown by the folder client when the folder API refuses a request: its HTTP status and the server's reason
- * (`forbidden`, `not-found`, `conflict`, `default-exists`, `invalid`, `unauthorized`), and, when the account system
+ * (`forbidden`, `not-found`, `conflict`, `default-exists`, `rotation` (a write while the folder waits for its next key: run `folderRotate` or wait), `invalid`, `unauthorized`), and, when the account system
  * refused (403 `forbidden`), its own reason as `refusal`: `prohibition` (a Ban), `authorization` (an Access narrowed
  * to other ways), `authentication` (sign in again) or `closed` (not open yet to this account).
  *

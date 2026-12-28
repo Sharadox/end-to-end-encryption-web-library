@@ -86,8 +86,8 @@ test("refuses the owner's removal, stale generations, duplicate ids, a rotation 
     (await call(server, owner.token, "/api/item/create", { id: itemId, folderId, generation: 1, version })).status,
   ).toBe(409);
   expect(
-    (await call(server, owner.token, "/api/item/create", { id: "new", folderId, generation: 9, version })).status,
-  ).toBe(409);
+    (await call(server, owner.token, "/api/item/create", { id: "new", folderId, generation: 9, version })).body,
+  ).toEqual({ error: "conflict" });
   expect(
     (await call(server, owner.token, "/api/item/write", { itemId: "missing", generation: 1, version })).status,
   ).toBe(404);
@@ -106,8 +106,8 @@ test("refuses the owner's removal, stale generations, duplicate ids, a rotation 
     (await call(server, owner.token, "/api/folder/member/remove", { folderId, memberId: friend.id })).body,
   ).toEqual({ generation: 2 });
   expect(
-    (await call(server, owner.token, "/api/item/create", { id: "during", folderId, generation: 1, version })).status,
-  ).toBe(409);
+    (await call(server, owner.token, "/api/item/create", { id: "during", folderId, generation: 1, version })).body,
+  ).toEqual({ error: "rotation" });
   expect((await call(server, owner.token, "/api/folder/member/remove", { folderId, memberId: "missing" })).status).toBe(
     404,
   );

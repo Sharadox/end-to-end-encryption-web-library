@@ -97,7 +97,8 @@ export function createTestFolderServer(): TestFolderServer {
     return found;
   };
   const writable = (target: Folder, generation: number) => {
-    if (target.rotation || generation !== target.generation) throw new Answer(409, "conflict");
+    if (target.rotation) throw new Answer(409, "rotation");
+    if (generation !== target.generation) throw new Answer(409, "conflict");
   };
   const item = (id: string) => {
     const found = items.get(id);
