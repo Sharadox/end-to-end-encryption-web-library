@@ -1,6 +1,6 @@
 {
   "name": "@sharadox/end-to-end-encryption-web-library",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "description": "End-to-end encryption for web, server, extension and mobile clients: account keys unlocked by passkey PRF or a recovery phrase, folder keys shared to members' public keys, per-item encryption, an agent client.",
   "private": false,
   "license": "SEE LICENSE IN LICENSE.md",

@@ -2,6 +2,10 @@
 
 What changed in each version of `@sharadox/end-to-end-encryption-web-library`, newest first.
 
+## 0.7.0
+
+Agents' keys are a credential: readAgentKeys (now in agent-key) reads them only from END_TO_END_ENCRYPTION_PRIVATE_KEY, with no file fallback, and encodeAgentKeys gives that value. The command's agent-key-create writes no file: it prints the private keys only to a pipe into a new credentials snapshot (it refuses a terminal) and the public half to standard error; agent-key-read and agent-key-register follow, the old key-create, key-show and key-register still run, and --profile is gone. agentKeyFilePath and writeAgentKeys are removed; agent-key-file stays as a deprecated alias of readAgentKeys.
+
 ## 0.6.0
 
 One item that fails its check never closes its folder: itemList and itemRead give it as UnverifiedItem (verified: false, no content), every other item as Item with verified: true. A member whose account or Access was deleted is listed as an anonymous former member (kind anonymous, identifier null) with its public keys only, so its items still verify; the test server's deleteMember keeps it so.

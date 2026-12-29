@@ -231,21 +231,38 @@ encryptionPublicKey }, signer }): Promise<{ wrappedKey, signature }>`.
   `storedItem(itemId)` and `storedReadable(itemId)` (an item's readable part, `undefined` when none was sent) show
   what it holds.
 
-### `agent-key-file` (Node)
+### `agent-key`
 
-- `agentKeyFilePath(profile, { environment?, home? })`: `~/.config/end-to-end-encryption-web-library/<profile>.json`
-  (or under `XDG_CONFIG_HOME`).
-- `writeAgentKeys(profile, { identity, address? })` (mode 600, never overwrites), `readAgentKeys(profile)`
-  (`END_TO_END_ENCRYPTION_PRIVATE_KEY` first, then the file).
+An agent's keys are a credential: they live only in the newest credentials snapshot (recorded with the workspace's
+credential-manager skill) and reach a program as the environment variable `END_TO_END_ENCRYPTION_PRIVATE_KEY`,
+through `sharadox with-credentials`. Nothing reads or writes a key file.
+
+- `AGENT_PRIVATE_KEY_VARIABLE`: `"END_TO_END_ENCRYPTION_PRIVATE_KEY"`.
+- `encodeAgentKeys({ identity, address? }): string`: the one line of JSON that variable holds (keys in base64url).
+- `readAgentKeys(profile, { environment? }): AgentProfile`: reads that variable only (`process.env` when no
+  environment is given); without it, an error naming the variable and saying to run through
+  `sharadox with-credentials`; a value that isn't an agent's keys is refused without repeating it. `profile` only
+  names the agent in the error.
+- Types (`agent-key/type`): `AgentProfile` (`{ identity, address? }`), `AgentKeyOptions` (`{ environment? }`).
+
+### `agent-key-file` (deprecated)
+
+The old export path, kept only as an alias of `agent-key`'s `readAgentKeys` (environment only, no file), with the
+deprecated types `AgentProfile` and `AgentKeyFileOptions`. `agentKeyFilePath` and `writeAgentKeys` are gone. Import
+`agent-key` instead.
 
 ### `command` (the `end-to-end-encryption` command line)
 
-- `runCommand(commandLine, { environment, home?, fetch?, output, error }): Promise<number>`.
-- `end-to-end-encryption key-create --profile calendar --identifier <Access id> --address https://calendar.sharadox.com`,
-  then `key-register` (sends the public keys to `/api/access/key/set`), `key-show`, `folder-list`, `folder-create
+- `runCommand(commandLine, { environment, fetch?, outputIsTerminal?, output, error }): Promise<number>`.
+- `end-to-end-encryption agent-key-create --identifier <Access id> --address https://calendar.sharadox.com` makes the
+  agent's keys and writes no file: the private keys (the `END_TO_END_ENCRYPTION_PRIVATE_KEY` value) go to standard
+  output, which must be a pipe into a new credentials snapshot (it refuses a terminal), and the public half with its
+  fingerprint to standard error. Then, through `sharadox with-credentials`: `agent-key-register` (sends the public
+  keys to `/api/access/key/set`), `agent-key-read` (the public keys and fingerprint), `folder-list`, `folder-create
 --metadata '{"name":"Work"}'`, `folder-accept --folder <id>`, `folder-rotate --folder <id>`, `item-list --folder <id>`, `item-read --item <id>`,
-  `item-create --folder <id> --content '{…}'`, `item-write`, `item-move`, `item-delete`. The Access token comes only
-  from `END_TO_END_ENCRYPTION_TOKEN`; every answer is one line of JSON.
+  `item-create --folder <id> --content '{…}'`, `item-write`, `item-move`, `item-delete`. The keys come only from
+  `END_TO_END_ENCRYPTION_PRIVATE_KEY` and the Access token only from `END_TO_END_ENCRYPTION_TOKEN`; every answer is
+  one line of JSON. The old names `key-create`, `key-show` and `key-register` still run.
 
 ### `padding`, `decryption-error`, `signature-error`, `folder-api-error`
 
@@ -303,14 +320,17 @@ const opened = await openFolderKey({ wrap, folderId, generation: 1, member: fold
 const event = await decryptItem({ version, folderId, folderKey: opened, generation: 1, itemId, isTrustedSigner });
 ```
 
-An AI agent, once its person shared a folder with its Access:
+An AI agent, once its person shared a folder with its Access. The keys are made once and piped straight into a
+new credentials snapshot as `END_TO_END_ENCRYPTION_PRIVATE_KEY` (the credential-manager skill: a script reading
+standard input writes the labelled block), never into a file or a terminal; the Access token is recorded the same
+way as `END_TO_END_ENCRYPTION_TOKEN`:
 
 ```sh
-export END_TO_END_ENCRYPTION_TOKEN=…   # the Access token, from the environment only
-end-to-end-encryption key-create --profile calendar --identifier <Access id> --address https://calendar.sharadox.com
-end-to-end-encryption key-register --profile calendar
-end-to-end-encryption folder-list --profile calendar
-end-to-end-encryption item-create --profile calendar --folder <id> --content '{"title":"Dentist"}'
+end-to-end-encryption agent-key-create --identifier <Access id> --address https://calendar.sharadox.com \
+  | node <snapshot script that adds END_TO_END_ENCRYPTION_PRIVATE_KEY from standard input>
+sharadox with-credentials end-to-end-encryption agent-key-register
+sharadox with-credentials end-to-end-encryption folder-list
+sharadox with-credentials end-to-end-encryption item-create --folder <id> --content '{"title":"Dentist"}'
 ```
 
 ## Development

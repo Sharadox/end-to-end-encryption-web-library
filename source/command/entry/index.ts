@@ -4,6 +4,7 @@ import { runCommand } from "@sharadox/end-to-end-encryption-web-library/command"
 
 process.exitCode = await runCommand(process.argv.slice(2), {
   environment: process.env,
+  outputIsTerminal: process.stdout.isTTY === true,
   output: (text) => console.log(text),
   error: (text) => console.error(text),
 });
