@@ -1,18 +1,540 @@
-# end-to-end-encryption-web-library
+# @sharadox/end-to-end-encryption-web-library
 
 > End-to-end encryption for web, server, extension and mobile clients: account keys unlocked by passkey PRF or a recovery phrase, folder keys shared to members' public keys, per-item encryption, an agent client.
 
-This file describes the repository itself, for language models and agents.
+Full documentation: https://sharadox.com/en/documentation/end-to-end-encryption-web-library
 
-- Repository: https://github.com/Sharadox/end-to-end-encryption-web-library (Sharadox organization; main branch `index`, work on `<feature>.development` → `development` → `index`)
-- Agents: AGENTS.md (purpose, layout, commands, rules, how its specialist agent works); the workspace guide is https://github.com/Sharadox/sharadox-tool/blob/index/AGENTS.md
-- Commands: pnpm install, pnpm test:unit, pnpm build, pnpm lint, pnpm type-check, pnpm verify
-- License: Sharadox Open Source License (Licença de Código Aberto Sharadox) 0.3.0; LICENSE.md links the binding Portuguese text (source/license/portuguese.md) and the English translation (source/license/english.md)
+End-to-end encryption for web, server, extension and mobile clients. An account's data is encrypted in the person's
+own client, stored on the server as ciphertext, and opened only by the person's passkey (WebAuthn PRF), their
+recovery phrase, or a device they kept unlocked. Folders (a calendar, a vault) are shared by wrapping their key to
+each member's public key. It is the core of Sharadox Calendar and Sharadox Credentials, and generic: any product can
+use it.
 
-## What it does
+The design, the threat model and the reasons are in the workspace plan
+[`plan/2026-12-26-privacy-encryption.md`](https://github.com/Sharadox/sharadox-tool/blob/development/plan/2026-12-26-privacy-encryption.md).
 
-- Client-side end-to-end encryption (WebCrypto: AES-256-GCM, HKDF-SHA-256, X25519, Ed25519; @scure/bip39), portable to browsers, Node, extensions and mobile (setCryptoProvider).
-- Modules (import @sharadox/end-to-end-encryption-web-library/<module>): crypto-provider, base-64-url, text-bytes, random-bytes, key-derive, symmetric-encrypt, keypair-create, public-key-wrap, signature, fingerprint, padding, decryption-error, signature-error, account-key (createAccount, openAccount, rotateAccountKey, replaceAccountKeypairs, accountSigner), recovery-phrase (createRecoveryPhrase, checkRecoveryPhrase, wrap/unwrapAccountKeyWithRecoveryPhrase), passkey-key (PASSKEY_PRF_INPUT, wrap/unwrapAccountKeyWithPasskey), device-key (createDeviceKey, wrapAccountKeyForDevice, unwrapAccountKeyOnDevice), device-store (browser IndexedDB), folder-key (createFolderKey, folderMember, wrapFolderKey, openFolderKey), item-encrypt (encryptItem, decryptItem, rewrapItemKey, encrypt/decryptFolderMetadata).
-- Agents and clients: folder-api (FOLDER_API_PATH and the wire types of the shared folder API), folder-client (createFolderClient: every folder and item action with the cryptography inside; folderCreate({ metadata, default: true }) makes the account's one default folder, a second refused as FolderApiError (status, reason, refusal?: the account system's prohibition|authorization|authentication|closed) 409 reason default-exists, and folderList marks it with default: true; each Folder from folderList has inviter { signingPublicKey, fingerprint, memberId? }, who signed the caller's folder key, shown by fingerprint for the person to compare; itemCreate and itemWrite take an optional readable JSON value that is NOT encrypted, for what the server must read, and itemList and itemRead return it as Item.readable, shown with the Not Encrypted badge; an item failing its check (signature by no member's key, or a ciphertext that doesn't open) never closes the folder: it comes as UnverifiedItem { id, folderId, deleted, signingPublicKey, verified: false } with no content, shown as "Can't Be Verified", the others as Item with verified: true; a member whose account or Access was deleted is listed as kind "anonymous", identifier null, former true, its public keys only, so its items still verify), folderRotate({ folderId }) gives a folder with rotation: true (a member's account or Access was deleted; writes are refused as FolderApiError 409 reason rotation meanwhile) its next key, by a member who may share; test-folder-server (an in-memory reference server with the permission rules; storedReadable shows an item's readable part; deleteMember(identifier) acts like a deleted account or Access), agent-key (readAgentKeys(profile, { environment? }) reads an agent's keys ONLY from the environment variable END_TO_END_ENCRYPTION_PRIVATE_KEY, never a file: the value lives only in the newest credentials snapshot and reaches the agent through sharadox with-credentials; encodeAgentKeys(profile) gives that value as one line of JSON; AGENT_PRIVATE_KEY_VARIABLE), agent-key-file (deprecated alias of agent-key's readAgentKeys, environment only; agentKeyFilePath and writeAgentKeys are gone), command (the end-to-end-encryption command line: agent-key-create --identifier <id> [--address <url>] writes no file, prints the private keys only to a pipe (refuses a terminal) for a new credentials snapshot and the public half to standard error; agent-key-read, agent-key-register; old names key-create, key-show, key-register still run; the keys only from END_TO_END_ENCRYPTION_PRIVATE_KEY and the token only from END_TO_END_ENCRYPTION_TOKEN; JSON answers).
-- Formats: e2e1.<key identifier>.<nonce>.<ciphertext> with JSON-array associated data; p1.<ephemeral public key>.<ciphertext>; Ed25519 signatures over JSON arrays; base64url everywhere.
-- Full API: README.md. Design and threat model: https://github.com/Sharadox/sharadox-tool/blob/development/plan/2026-12-26-privacy-encryption.md
+## What it protects, and what it doesn't
+
+- **Protected:** everything encrypted with it, against the server, its database and backups, its operators, and
+  anyone who obtains them. The server stores only ciphertext, public keys, wraps and signatures.
+- **Visible to the server:** that things exist, how many, their size rounded up to a bucket (256, 512, 1 024… bytes),
+  when they change, who shares with whom.
+- **Not protected:** a compromised client (malware, or a web server that serves altered JavaScript), and a person who
+  loses every passkey and their recovery phrase: their data is gone, and nobody can recover it.
+
+## Primitives
+
+Only standard, audited primitives: WebCrypto (`crypto.subtle`) for AES-256-GCM, HKDF-SHA-256, X25519, Ed25519 and
+SHA-256, and [`@scure/bip39`](https://github.com/paulmillr/scure-bip39) for the recovery phrase. No home-made
+cryptography. The core never touches `window`, `document` or storage; only `device-store` needs a browser's IndexedDB.
+A platform without WebCrypto (React Native) passes its own implementation to `setCryptoProvider`.
+
+## Key hierarchy
+
+```
+passkey PRF output ─HKDF─┐
+recovery phrase ──HKDF───┼─ wraps ─► account key ─ encrypts ─► account private keys (X25519, Ed25519)
+device key + server share┘
+member's X25519 public key ─ wraps ─► folder key (per generation) ─ wraps ─► item key ─ encrypts ─► item JSON
+```
+
+## Formats
+
+- Every value on the wire is base64url without padding.
+- A ciphertext is `e2e1.<key identifier>.<nonce>.<ciphertext and tag>` (AES-256-GCM, a random 96-bit nonce), its
+  associated data the JSON array `["sharadox-e2e/v1", <purpose>, …<ids of its place>]`, so a ciphertext moved to
+  another account, folder, generation or item doesn't open.
+- A key wrapped to a public key is `p1.<ephemeral X25519 public key>.<ciphertext>`.
+- A signature is Ed25519 over the JSON array `["sharadox-e2e/v1", <purpose>, …<fields>]`.
+
+## API
+
+Every module is imported by its path: `@sharadox/end-to-end-encryption-web-library/<module>`.
+
+### `crypto-provider`
+
+- `setCryptoProvider(crypto: Crypto | undefined): void`: use another WebCrypto implementation (`undefined` for the
+  global one).
+- `cryptoProvider(): Crypto`: the one in use; throws `no WebCrypto here` when there is none.
+
+### `base-64-url`, `text-bytes`, `random-bytes`
+
+- `encodeBase64Url(bytes)`, `decodeBase64Url(text)` (strict: no padding, one encoding per value).
+- `textBytes(text)`, `bytesText(bytes)` (UTF-8, strict).
+- `randomBytes(length)`.
+
+### `key-derive`
+
+- `deriveKey({ input, salt, info, length = 32 }): Promise<Uint8Array>`: HKDF-SHA-256.
+
+### `symmetric-encrypt`
+
+- `encryptSymmetric({ key, keyIdentifier, plaintext, purpose, context }): Promise<string>`: `key` is 32 bytes or an
+  AES-GCM `CryptoKey`.
+- `decryptSymmetric({ key, sealed, purpose, context }): Promise<Uint8Array>`: throws `DecryptionError`.
+- `readSealedKeyIdentifier(sealed): string`, `associatedData({ purpose, context }): Uint8Array`.
+
+### `keypair-create`
+
+- `createKeypairs(): Promise<Keypairs>`: `{ encryption, signing }`, each `{ publicKey (raw 32 bytes), privateKey
+(PKCS #8) }`.
+- `publicKeyFromPrivate(use: "encryption" | "signing", privateKey): Promise<Uint8Array>`.
+
+### `public-key-wrap`
+
+- `wrapToPublicKey({ key, recipientPublicKey, purpose, context }): Promise<string>`.
+- `unwrapWithPrivateKey({ wrapped, publicKey, privateKey, purpose, context }): Promise<Uint8Array>`.
+
+### `signature`
+
+- `signMessage({ privateKey, purpose, fields }): Promise<string>`.
+- `verifyMessage({ publicKey, signature, purpose, fields }): Promise<boolean>`.
+- `signedMessage(purpose, fields): Uint8Array`.
+
+### `fingerprint`
+
+- `fingerprint({ encryptionPublicKey, signingPublicKey }): Promise<string>`: `"3F2A 91C0 …"`, 8 groups of 4, for two
+  people to compare.
+
+### `account-key`
+
+- `createAccount({ accountId, generation = 1 }): Promise<{ account, record }>`: a new account key and keypairs. Store
+  `record` (`{ generation, encryptionPublicKey, signingPublicKey, privateKeyCiphertext }`); keep `account` in memory.
+- `openAccount({ record, accountKey, accountId }): Promise<UnlockedAccount>`: refuses a record whose public keys were
+  swapped.
+- `rotateAccountKey(account)`: a new account key, the same keypairs (wrap it again with every unlock method).
+- `replaceAccountKeypairs(account)`: the next generation's keypairs.
+- `accountSigner(account): Signer`.
+
+### `recovery-phrase`
+
+- `createRecoveryPhrase(): string`: 24 BIP39 English words (256 bits).
+- `checkRecoveryPhrase(phrase): boolean`, `normalizeRecoveryPhrase(phrase): string`.
+- `recoveryPhraseKey(phrase): Promise<Uint8Array>`.
+- `wrapAccountKeyWithRecoveryPhrase({ accountKey, phrase, accountId }): Promise<string>`.
+- `unwrapAccountKeyWithRecoveryPhrase({ wrappedKey, phrase, accountId }): Promise<Uint8Array>`.
+
+### `passkey-key`
+
+- `PASSKEY_PRF_INPUT`: the PRF input to ask every passkey for (SHA-256 of `sharadox-account-key-v1`).
+- `wrapAccountKeyWithPasskey({ accountKey, prfOutput, accountId, passkeyId }): Promise<{ salt, wrappedKey }>`.
+- `unwrapAccountKeyWithPasskey({ salt, wrappedKey, prfOutput, accountId, passkeyId }): Promise<Uint8Array>`.
+
+### `device-key`
+
+- `createDeviceKey(): Promise<CryptoKey>`: non-extractable.
+- `wrapAccountKeyForDevice({ accountKey, deviceKey, accountId, accessId }): Promise<{ share, wrappedKey }>`: send
+  `share` to the server for that Access; keep `wrappedKey` on the device.
+- `unwrapAccountKeyOnDevice({ wrappedKey, share, deviceKey, accountId, accessId }): Promise<Uint8Array>`.
+
+### `device-store` (browser)
+
+- `writeDeviceRecord({ accountId, accessId, deviceKey, wrappedKey }, { indexedDB? })`,
+  `readDeviceRecord(accountId, { indexedDB? })`, `deleteDeviceRecord(accountId, { indexedDB? })`.
+
+### `folder-key`
+
+- `createFolderKey(): Uint8Array`.
+- `folderMember(account): FolderMemberKeypair`.
+- `wrapFolderKey({ folderKey, folderId, generation, member: { kind: "account" | "access", identifier,
+encryptionPublicKey }, signer }): Promise<{ wrappedKey, signature }>`.
+- `openFolderKey({ wrap, folderId, generation, member, signerPublicKey }): Promise<Uint8Array>`: checks the signature
+  first (`SignatureError`).
+
+### `item-encrypt`
+
+- `encryptItem({ content, folderId, folderKey, generation, itemId, signer }): Promise<ItemVersion>`:
+  `{ wrappedKey, contentCiphertext, signature, signingPublicKey }`.
+- `decryptItem({ version, folderId, folderKey, generation, itemId, isTrustedSigner }): Promise<unknown>`.
+- `rewrapItemKey({ wrappedKey, itemId, from, to }): Promise<string>`: rotation and moves.
+- `encryptFolderMetadata({ metadata, folderId, folderKey, generation, signer })`,
+  `decryptFolderMetadata({ sealed, folderId, folderKey, generation, isTrustedSigner })`.
+
+### `folder-api`
+
+- `FOLDER_API_PATH`: the folder API's paths, the same on every product built on folders (`/api/folder/list`,
+  `/api/folder/create`, `/api/folder/rename`, `/api/folder/delete`, `/api/folder/member/list|add|accept|set|remove`,
+  `/api/folder/key/rotate`, `/api/item/list|read|create|write|move|delete|restore`, `/api/account/public-key/read`).
+  Reads are `GET` with query parameters (`folder`, `item`, `cursor`, `limit`, `identifier`, `kind`), changes `POST`
+  with the JSON bodies typed in `folder-api/type` (`FolderApiBody`); answers are `FolderEntry`, `MemberEntry`,
+  `ItemEntry`, `ItemPage`, `PublicKeyEntry`; refusals are `{ "error": "<reason>" }` with 400, 401, 403, 404 or 409. A
+  server implementing it (the folder library) must keep the rules of `test-folder-server`. `item-create` and
+  `item-write` take an optional `readable` (any JSON value) that is **not encrypted**: the server hands it to the
+  product's own tables in the same transaction as the item; a write without it leaves the stored one as it was.
+  `ItemEntry.readable` (optional) is what the server holds of it, returned by `item-list` and `item-read`.
+  `folder-create` takes an optional `default: true`: the folder becomes its owner account's **default folder** (the
+  one a product opens first, Calendar's "Personal"), at most one per account, enforced by the server even when two
+  tabs make it at once; another is refused with `409 { "error": "default-exists" }` and nothing is written.
+  `FolderEntry.default` is `true` on the caller's own default folder (an Access sees its owner account's), `false`
+  for every other member of it.
+
+### `folder-client`
+
+- `createFolderClient({ address, token?, fetch?, identity: { kind, identifier, keypairs } }): FolderClient`, with
+  `folderList` (each `Folder` with `default`), `folderCreate({ metadata, default? })`, `folderRename`, `folderDelete`, `folderKey`, `memberList` (each with its
+  `fingerprint`), `memberAdd({ folderId, identifier, kind?, permission })`, `memberAccept`, `memberSet`,
+  `memberRemove` (removes, then rotates the folder key: every remaining member gets the next generation, every item
+  key is rewrapped), `folderRotate({ folderId })` (the same rotation for a folder whose `rotation` is pending: a
+  member's account or Access was deleted, so writes wait until a member who may share runs it; products show a notice
+  and run it), `itemList({ folderId, cursor?, limit? })`, `itemRead`, `itemCreate({ folderId, content, readable? })`,
+  `itemWrite({ itemId, content, readable? })`, `itemMove`, `itemDelete`, `itemRestore`. Items and metadata are plain JSON in and out; ids are
+  UUIDv7 made in the client. A wrap signed by someone who isn't a member, or anything changed in it, is refused
+  (`SignatureError`, `DecryptionError`). An item that fails its check (signed by no member's key, or a ciphertext that
+  doesn't open) never closes its folder: `itemList` and `itemRead` give it as an `UnverifiedItem` (`verified: false`,
+  no `content` or `readable`), every other item as an `Item` with `verified: true`; show it as "Can't Be Verified",
+  never anything about its content. A member whose account or Access was deleted stays in `memberList` as
+  `kind: "anonymous"`, `identifier: null`, `former: true`, with its public keys only, so the items it signed still
+  verify; a refusal of the server is a `FolderApiError` (`status`, `reason`, and `refusal`, the account system's reason on a 403: `prohibition`, `authorization`, `authentication`, `closed`).
+- `readable` is **not end-to-end encrypted**: it is sent beside the ciphertext as it is (and `itemList` and
+  `itemRead` give it back as each `Item`'s `readable`, unsigned, as the server sent it, left out when there is none), for what the server must
+  read (Sharadox Calendar's event times, so it can send reminders). Keep it to that, and show it in the interface
+  with the Not Encrypted badge and its reason ("Event times stay readable so we can send your reminders.").
+- **One default folder per account:** `folderCreate({ metadata, default: true })` makes the account's default folder
+  once; when it already exists (another tab or device made it first) it throws a `FolderApiError` with status 409 and
+  reason `default-exists`, and `folderList` finds the one there is by `default`:
+
+  ```ts
+  const personal = await client
+    .folderCreate({ metadata: { name: "Personal" }, default: true })
+    .catch(async (error: unknown) => {
+      if (!(error instanceof FolderApiError) || error.reason !== "default-exists") throw error;
+      return (await client.folderList()).find((folder) => folder.default)!.id;
+    });
+  ```
+
+- Trust: a signature is accepted from the identity itself and from the folder's members as the server lists them;
+  compare fingerprints to be sure of who they are.
+- Each `Folder` from `folderList` carries its `inviter: { signingPublicKey, fingerprint, memberId? }`: **who signed
+  your key**, the signer of the caller's own wrap of the folder key (the owner for folders the caller made, the member
+  with Share who invited them otherwise, an agent's Access for a folder it made for its owner). The wrap's signature is
+  verified against that key before the folder opens, with the same trust rule as above. `fingerprint` is the one
+  `memberList` shows (the caller's own keys when the caller signed it); show the inviter by it, for the person to
+  compare with the inviter's own. `memberId` is the member holding that signing key, from the member list
+  `folderList` reads anyway; it is left out when no member holds it (then look again with `memberList` and a match on
+  `signingPublicKey`).
+
+  ```ts
+  const [folder] = await client.folderList();
+  if (folder.invitation) show(`Invited by the key ${folder.inviter.fingerprint}: compare it with theirs.`);
+  ```
+
+### `test-folder-server`
+
+- `createTestFolderServer()`: an in-memory folder API (`fetch`) with the real permission rules (owner, write,
+  delete, share, invitations, rotations, one default folder per account), `addAccount(identifier)`, `addAccess(identifier, ownerAccount)`, and a
+  malicious server's tricks (`swapItemVersions`, `forgeWrap`) to test that clients refuse them. `stored()`,
+  `storedItem(itemId)` and `storedReadable(itemId)` (an item's readable part, `undefined` when none was sent) show
+  what it holds.
+
+### `agent-key`
+
+An agent's keys are a credential: they live only in the newest credentials snapshot (recorded with the workspace's
+credential-manager skill) and reach a program as the environment variable `END_TO_END_ENCRYPTION_PRIVATE_KEY`,
+through `sharadox with-credentials`. Nothing reads or writes a key file.
+
+- `AGENT_PRIVATE_KEY_VARIABLE`: `"END_TO_END_ENCRYPTION_PRIVATE_KEY"`.
+- `encodeAgentKeys({ identity, address? }): string`: the one line of JSON that variable holds (keys in base64url).
+- `readAgentKeys(profile, { environment? }): AgentProfile`: reads that variable only (`process.env` when no
+  environment is given); without it, an error naming the variable and saying to run through
+  `sharadox with-credentials`; a value that isn't an agent's keys is refused without repeating it. `profile` only
+  names the agent in the error.
+- Types (`agent-key/type`): `AgentProfile` (`{ identity, address? }`), `AgentKeyOptions` (`{ environment? }`).
+
+### `agent-key-file` (deprecated)
+
+The old export path, kept only as an alias of `agent-key`'s `readAgentKeys` (environment only, no file), with the
+deprecated types `AgentProfile` and `AgentKeyFileOptions`. `agentKeyFilePath` and `writeAgentKeys` are gone. Import
+`agent-key` instead.
+
+### `command` (the `end-to-end-encryption` command line)
+
+- `runCommand(commandLine, { environment, fetch?, outputIsTerminal?, output, error }): Promise<number>`.
+- `end-to-end-encryption agent-key-create --identifier <Access id> --address https://calendar.sharadox.com` makes the
+  agent's keys and writes no file: the private keys (the `END_TO_END_ENCRYPTION_PRIVATE_KEY` value) go to standard
+  output, which must be a pipe into a new credentials snapshot (it refuses a terminal), and the public half with its
+  fingerprint to standard error. Then, through `sharadox with-credentials`: `agent-key-register` (sends the public
+  keys to `/api/access/key/set`), `agent-key-read` (the public keys and fingerprint), `folder-list`, `folder-create
+--metadata '{"name":"Work"}'`, `folder-accept --folder <id>`, `folder-rotate --folder <id>`, `item-list --folder <id>`, `item-read --item <id>`,
+  `item-create --folder <id> --content '{…}'`, `item-write`, `item-move`, `item-delete`. The keys come only from
+  `END_TO_END_ENCRYPTION_PRIVATE_KEY` and the Access token only from `END_TO_END_ENCRYPTION_TOKEN`; every answer is
+  one line of JSON. The old names `key-create`, `key-show` and `key-register` still run.
+
+### `padding`, `decryption-error`, `signature-error`, `folder-api-error`
+
+- `pad(bytes)`, `unpad(bytes)`.
+- `DecryptionError`, `SignatureError`, `FolderApiError` (`status`, `reason`).
+
+## Examples
+
+Setting up an account (in the person's browser):
+
+```ts
+import { createAccount } from "@sharadox/end-to-end-encryption-web-library/account-key";
+import {
+  createRecoveryPhrase,
+  wrapAccountKeyWithRecoveryPhrase,
+} from "@sharadox/end-to-end-encryption-web-library/recovery-phrase";
+
+const { account, record } = await createAccount({ accountId });
+const phrase = createRecoveryPhrase(); // shown once, confirmed by the person
+const recoveryWrap = await wrapAccountKeyWithRecoveryPhrase({ accountKey: account.accountKey, phrase, accountId });
+await fetch("/api/account/key/create", { method: "POST", body: JSON.stringify({ record, recoveryWrap }) });
+```
+
+Sharing a folder and reading an item:
+
+```ts
+import { accountSigner } from "@sharadox/end-to-end-encryption-web-library/account-key";
+import {
+  createFolderKey,
+  folderMember,
+  openFolderKey,
+  wrapFolderKey,
+} from "@sharadox/end-to-end-encryption-web-library/folder-key";
+import { decryptItem, encryptItem } from "@sharadox/end-to-end-encryption-web-library/item-encrypt";
+
+const folderKey = createFolderKey();
+const wrap = await wrapFolderKey({
+  folderKey,
+  folderId,
+  generation: 1,
+  member: otherMember,
+  signer: accountSigner(account),
+});
+const version = await encryptItem({
+  content: { title: "Dentist" },
+  folderId,
+  folderKey,
+  generation: 1,
+  itemId,
+  signer: accountSigner(account),
+});
+
+// The other member, in their own client:
+const opened = await openFolderKey({ wrap, folderId, generation: 1, member: folderMember(other), signerPublicKey });
+const event = await decryptItem({ version, folderId, folderKey: opened, generation: 1, itemId, isTrustedSigner });
+```
+
+An AI agent, once its person shared a folder with its Access. The keys are made once and piped straight into a
+new credentials snapshot as `END_TO_END_ENCRYPTION_PRIVATE_KEY` (the credential-manager skill: a script reading
+standard input writes the labelled block), never into a file or a terminal; the Access token is recorded the same
+way as `END_TO_END_ENCRYPTION_TOKEN`:
+
+```sh
+end-to-end-encryption agent-key-create --identifier <Access id> --address https://calendar.sharadox.com \
+  | node <snapshot script that adds END_TO_END_ENCRYPTION_PRIVATE_KEY from standard input>
+sharadox with-credentials end-to-end-encryption agent-key-register
+sharadox with-credentials end-to-end-encryption folder-list
+sharadox with-credentials end-to-end-encryption item-create --folder <id> --content '{"title":"Dentist"}'
+```
+
+## Install
+
+```sh
+pnpm add -D @sharadox/end-to-end-encryption-web-library
+```
+
+## API
+
+Each export in a line: its signature and the first sentence of its JSDoc. Its properties, examples and the rest of its words: https://sharadox.com/en/documentation/end-to-end-encryption-web-library.
+
+### `@sharadox/end-to-end-encryption-web-library/account-key`
+
+- `createAccount(properties: { accountId: string; generation?: number }): Promise<AccountKeyResult>`: Sets up an account's end-to-end encryption in its client: a random account key and new keypairs, and the record the server stores (public keys, and the private keys encrypted under the account key).
+- `openAccount(properties: { record: AccountKeyRecord; accountKey: Uint8Array; accountId: string }): Promise<UnlockedAccount>`: Opens an account's record with its account key (from a passkey, the recovery phrase or the device), and checks that the record's public keys are the private keys' own, so a server can't swap them.
+- `rotateAccountKey(account: UnlockedAccount): Promise<AccountKeyResult>`: A new account key for the same keypairs: the new record, and the account whose key every unlock method (passkeys, recovery phrase, devices) must wrap again.
+- `replaceAccountKeypairs(account: UnlockedAccount): Promise<AccountKeyResult>`: The next generation of keypairs, when a private key may have leaked: rewrap every folder key to the new public key with the old private key, then delete the old generation.
+- `accountSigner(account: UnlockedAccount): Signer`: The signer of an unlocked account, for `wrapFolderKey`, `encryptItem`…
+- `type AccountKeyRecord = unknown`: What the server keeps of an account's keys (all base64url): public keys readable, private keys encrypted.
+- `type UnlockedAccount = unknown`: An account's keys once unlocked, held in memory by its client only.
+- `type AccountKeyResult = unknown`: An unlocked account and the record to store for it.
+- `type Signer = unknown`: What signs: an Ed25519 keypair.
+
+### `@sharadox/end-to-end-encryption-web-library/agent-key`
+
+- `AGENT_PRIVATE_KEY_VARIABLE: "END_TO_END_ENCRYPTION_PRIVATE_KEY"`: The environment variable holding an agent's keys.
+- `encodeAgentKeys(properties: AgentProfile): string`: An agent's profile as the one line of text `END_TO_END_ENCRYPTION_PRIVATE_KEY` holds (JSON, keys in base64url).
+- `readAgentKeys(profile: string, properties?: AgentKeyOptions): AgentProfile`: An agent's profile, read only from `END_TO_END_ENCRYPTION_PRIVATE_KEY` in the environment (never from a file).
+- `type AgentProfile = unknown`: An agent's profile: who it is, its keys, and the product it talks to.
+- `type AgentKeyOptions = unknown`: Where to look: the environment holding `END_TO_END_ENCRYPTION_PRIVATE_KEY` (`process.env` when left out).
+
+### `@sharadox/end-to-end-encryption-web-library/agent-key-file`
+
+- `other readAgentKeys`
+- `other AgentProfile` (deprecated: Use `AgentProfile` from `@sharadox/end-to-end-encryption-web-library/agent-key/type`.)
+- `type AgentKeyFileOptions = AgentKeyOptions` (deprecated: Use `AgentKeyOptions` from `@sharadox/end-to-end-encryption-web-library/agent-key/type`.)
+
+### `@sharadox/end-to-end-encryption-web-library/base-64-url`
+
+- `encodeBase64Url(bytes: Uint8Array): string`: Bytes as base64url text without padding (RFC 4648 §5), the encoding of every key, nonce and ciphertext this library sends or stores.
+- `decodeBase64Url(text: string): Uint8Array`: Base64url text (no padding) back to bytes.
+
+### `@sharadox/end-to-end-encryption-web-library/command`
+
+- `runCommand(commandLine: string[], properties: CommandOptions): Promise<number>`: The `end-to-end-encryption` command line, for shells and AI agents: an agent's keys, and the folder API through the folder client, every answer one line of JSON.
+- `type CommandOptions = unknown`: What `runCommand` runs with: the environment, a `fetch`, and where to write.
+
+### `@sharadox/end-to-end-encryption-web-library/crypto-provider`
+
+- `setCryptoProvider(crypto: Crypto | undefined): void`: Sets the WebCrypto implementation every function of this library uses, for a platform whose global `crypto` is missing or incomplete (a React Native app passes `react-native-quick-crypto`).
+- `cryptoProvider(): Crypto`: The WebCrypto implementation in use: the one given to `setCryptoProvider`, otherwise `globalThis.crypto` (every browser, Node, Deno, extension service workers).
+
+### `@sharadox/end-to-end-encryption-web-library/decryption-error`
+
+- `class DecryptionError extends Error`: Thrown when a ciphertext doesn't open: the wrong key, a changed byte, or a ciphertext moved to another place (its associated data differs).
+
+### `@sharadox/end-to-end-encryption-web-library/device-key`
+
+- `createDeviceKey(): Promise<CryptoKey>`: A new device key: AES-256-GCM, non-extractable, so no script can read it out; kept in the device store.
+- `wrapAccountKeyForDevice(properties: DevicePlace & { accountKey: Uint8Array; deviceKey: CryptoKey }): Promise<DeviceWrap>`: Keeps this device unlocked: wraps the account key inside with a random share (sent to the server, kept for this Access only) and outside with the device key.
+- `unwrapAccountKeyOnDevice(properties: DevicePlace & DeviceWrap & { deviceKey: CryptoKey }): Promise<Uint8Array<ArrayBufferLike>>`: Opens the account key on this device with its device key and the share the server gave this Access.
+- `type DevicePlace = unknown`: Which account and which Access (this device's sign-in) a device wrap belongs to.
+- `type DeviceWrap = unknown`: A device wrap: the share goes to the server for this Access, the wrapped key stays on the device.
+
+### `@sharadox/end-to-end-encryption-web-library/device-store`
+
+- `writeDeviceRecord(record: DeviceRecord, options?: DeviceStoreOptions): Promise<void>`: Keeps this device's record for an account in IndexedDB (the browser's only module of this library; the device key stays non-extractable there).
+- `readDeviceRecord(accountId: string, options?: DeviceStoreOptions): Promise<DeviceRecord | undefined>`: This device's record for an account, if it was kept unlocked.
+- `deleteDeviceRecord(accountId: string, options?: DeviceStoreOptions): Promise<void>`: Forgets this device's record for an account (Lock This Device, Sign Out).
+- `type DeviceRecord = unknown`: What a device keeps for one account: its device key and its wrapped account key, for the Access it was made by.
+- `type DeviceStoreOptions = unknown`: Where to keep it: the platform's IndexedDB by default.
+
+### `@sharadox/end-to-end-encryption-web-library/fingerprint`
+
+- `fingerprint(properties: FingerprintInput): Promise<string>`: A short, readable fingerprint of an account's public keys (the first 16 bytes of SHA-256, as 8 groups of 4 hexadecimal characters), for two people to compare before sharing, so the server can't swap a key unnoticed.
+- `type FingerprintInput = unknown`: The public keys a fingerprint covers.
+
+### `@sharadox/end-to-end-encryption-web-library/folder-api`
+
+- `FOLDER_API_PATH: { folder-list; folder-create; folder-rename; folder-delete; folder-member-list; folder-member-add; folder-member-accept; folder-member-set; … 10 more }`: The folder API's paths, the same on every product built on folders (Sharadox Calendar, Sharadox Credentials): reads are `GET` with query parameters, changes `POST` with a JSON body (`FolderApiBody`), each with the account's cookies or an Access token (`Authorization: Bearer …`).
+- `type FolderPermission = unknown`: What a member may do in a folder besides reading (holding the key is reading).
+- `type FolderWrapEntry = unknown`: A signed folder key wrap as the server hands it to the member it belongs to.
+- `type FolderEntry = unknown`: One folder the caller belongs to (`GET /api/folder/list`).
+- `type MemberIdentity = unknown`: Who a member is: an account, or an artificial-intelligence Access.
+- `type AnonymousMemberIdentity = unknown`: A member whose account or Access was deleted: nothing of it is kept but its public keys (and so no identifier), so the items it signed can still be checked.
+- `type MemberEntry = (MemberIdentity | AnonymousMemberIdentity) & { id: string; encryptionPublicKey: string; signingPublicKey: string; permission: FolderPermission; owner: boolean; …`: A folder's member (`GET /api/folder/member/list`); `former` members are kept while items they signed remain, an `anonymous` one (its account or Access deleted) with its public keys only.
+- `type PublicKeyEntry = MemberIdentity & { generation: number; encryptionPublicKey: string; signingPublicKey: string }`: An account's or an Access's public keys (`GET /api/account/public-key/read`).
+- `type ItemEntry = unknown`: One item (`GET /api/item/list`, `/api/item/read`).
+- `type ItemPage = unknown`: A page of items.
+- `type FolderApiBody = unknown`: The bodies of the folder API's changes (all `POST`, JSON).
+- `type FolderApiChange = keyof FolderApiBody`: Every change the folder API takes.
+
+### `@sharadox/end-to-end-encryption-web-library/folder-api-error`
+
+- `class FolderApiError extends Error`: Thrown by the folder client when the folder API refuses a request: its HTTP status and the server's reason (`forbidden`, `not-found`, `conflict`, `default-exists`, `rotation` (a write while the folder waits for its next key: run `folderRotate` or wait), `invalid`, `unauthorized`), and, when the account system refused (403 `forbidden`), its own reason as `refusal`: `prohibition` (a Ban), `authorization` (an Access narrowed to other ways), `authentication` (sign in again) or `closed` (not open yet to this account).
+
+### `@sharadox/end-to-end-encryption-web-library/folder-client`
+
+- `createFolderClient(properties: FolderClientOptions): FolderClient`: A client of the folder API (Sharadox Calendar, Sharadox Credentials, any product built on folders) for a browser, a server, an extension, a mobile app or an AI agent: items go in and come out as plain JSON, and every encryption, wrap, signature and check happens inside, with the identity's own keys.
+- `type FolderIdentity = unknown`: Who the client acts as: an account (unlocked in a browser) or an agent's artificial-intelligence Access.
+- `type FolderClientOptions = unknown`: What `createFolderClient` takes.
+- `type FolderInviter = unknown`: Who invited the caller to a folder: whoever signed the caller's own wrap of the folder key ("who signed your key").
+- `type Folder = unknown`: A folder, its metadata decrypted.
+- `type Member = MemberEntry & { fingerprint: string }`: A member, with the fingerprint to compare.
+- `type Item = unknown`: An item, its content decrypted.
+- `type UnverifiedItem = unknown`: An item that failed its check (a signature by no member's key, or a ciphertext that doesn't open): it never closes its folder, and it has no content.
+- `type ItemPage = unknown`: A page of items: each one verified, or marked as failing its check.
+- `type FolderClient = unknown`: The folder client: every action of the folder API, with every encryption, check and signature done inside.
+
+### `@sharadox/end-to-end-encryption-web-library/folder-key`
+
+- `createFolderKey(): Uint8Array`: A new folder key (32 random bytes), for a new folder or the next generation of one.
+- `folderMember(account: UnlockedAccount): FolderMemberKeypair`: An unlocked account as a folder member.
+- `wrapFolderKey(properties: { folderKey: Uint8Array; folderId: string; generation: number; member: FolderMemberKey; signer: Signer }): Promise<FolderKeyWrap>`: Wraps a folder key to a member's public key, for that folder, generation and member only, and signs the wrap.
+- `openFolderKey(properties: { wrap: FolderKeyWrap; folderId: string; generation: number; member: FolderMemberKeypair; signerPublicKey: Uint8Array }): Promise<Uint8Array<ArrayBufferLike>>`: Opens a member's own wrap of a folder key, after checking it was signed by `signerPublicKey` (the member who shared it, whose fingerprint the person can compare).
+- `type FolderMemberKey = unknown`: A folder member as a wrap needs it: who (an account, or an artificial-intelligence Access) and its public key.
+- `type FolderMemberKeypair = FolderMemberKey & { encryptionPrivateKey: Uint8Array }`: A member opening its own wrap: also its private key.
+- `type FolderKeyWrap = unknown`: A folder key wrapped to one member, signed by whoever wrapped it (base64url).
+
+### `@sharadox/end-to-end-encryption-web-library/item-encrypt`
+
+- `encryptItem(properties: ItemEncryptInput): Promise<ItemVersion>`: Encrypts an item's JSON (a calendar event, a login) under a new item key, padded to its size bucket, wraps the item key under the folder key, and signs the content as its author.
+- `decryptItem(properties: ItemPlace & { version: ItemVersion; isTrustedSigner: TrustedSignerCheck }): Promise<unknown>`: Decrypts an item version, after checking its author is trusted (`isTrustedSigner`: a folder member's key) and signed it.
+- `rewrapItemKey(properties: { wrappedKey: string; itemId: string; from: FolderKeyPlace; to: FolderKeyPlace }): Promise<string>`: Wraps an item's key again under another folder key: the next generation after a member left, or another folder when the item moves.
+- `encryptFolderMetadata(properties: FolderKeyPlace & { metadata: unknown; signer: Signer }): Promise<FolderMetadataSealed>`: Encrypts a folder's metadata (its name, color, description) under the folder key, padded, and signs it.
+- `decryptFolderMetadata(properties: FolderKeyPlace & { sealed: FolderMetadataSealed; isTrustedSigner: TrustedSignerCheck }): Promise<unknown>`: Decrypts a folder's metadata after checking its signer is trusted.
+- `type ItemPlace = unknown`: Where an item lives: its folder, the folder key's generation and the key itself, and the item.
+- `type FolderKeyPlace = unknown`: A folder key and where it belongs, without an item.
+- `type ItemVersion = unknown`: One encrypted version of an item, as the server keeps it (base64url strings).
+- `type FolderMetadataSealed = unknown`: A folder's encrypted metadata (its name, color…), signed.
+- `type TrustedSignerCheck = (signingPublicKey: string) => boolean`: Decides whether a signing public key (base64url) belongs to someone trusted here: a member of the folder.
+- `type ItemEncryptInput = ItemPlace & { content: unknown; signer: Signer }`: What `encryptItem` takes.
+
+### `@sharadox/end-to-end-encryption-web-library/key-derive`
+
+- `deriveKey(properties: KeyDeriveInput): Promise<Uint8Array<ArrayBufferLike>>`: Derives a key with HKDF-SHA-256 (RFC 5869) through WebCrypto: a separate key for each purpose from one secret.
+- `type KeyDeriveInput = unknown`: What `deriveKey` takes: HKDF-SHA-256's input keying material, salt and info, and the length wanted.
+
+### `@sharadox/end-to-end-encryption-web-library/keypair-create`
+
+- `createKeypairs(): Promise<Keypairs>`: Makes a new X25519 keypair (others wrap keys to its public half) and a new Ed25519 keypair (signatures), through WebCrypto.
+- `publicKeyFromPrivate(use: KeypairUse, privateKey: Uint8Array): Promise<Uint8Array<ArrayBufferLike>>`: The public key that belongs to a private key (PKCS #8), to check that a stored public key is really its pair.
+- `type Keypair = unknown`: A keypair as bytes: the public key raw (32 bytes), the private key as PKCS #8.
+- `type Keypairs = unknown`: An account's (or an agent's) two keypairs: X25519 to receive wrapped keys, Ed25519 to sign.
+- `type KeypairUse = "encryption" | "signing"`: Which of the two keypairs.
+
+### `@sharadox/end-to-end-encryption-web-library/padding`
+
+- `pad(bytes: Uint8Array): Uint8Array`: Pads bytes before encryption so their size leaks only its bucket: a 4-byte length, the bytes, then zeros up to 256 bytes or the next power of two.
+- `unpad(padded: Uint8Array): Uint8Array`: The bytes `pad` padded; throws for a length that doesn't fit or padding that isn't zeros.
+
+### `@sharadox/end-to-end-encryption-web-library/passkey-key`
+
+- `PASSKEY_PRF_INPUT: Uint8Array`: The one input given to every passkey's PRF extension (SHA-256 of `sharadox-account-key-v1`), so a discoverable sign-in can ask for it before anyone knows the account: `extensions: { prf: { eval: { first: PASSKEY_PRF_INPUT } } }`.
+- `wrapAccountKeyWithPasskey(properties: PasskeyPlace & { accountKey: Uint8Array; prfOutput: Uint8Array }): Promise<PasskeyWrap>`: Wraps the account key with a passkey's PRF output (HKDF with a fresh random salt, then AES-256-GCM), for the server to keep beside that passkey.
+- `unwrapAccountKeyWithPasskey(properties: PasskeyPlace & PasskeyWrap & { prfOutput: Uint8Array }): Promise<Uint8Array<ArrayBufferLike>>`: Opens the account key with the PRF output of the passkey just used to sign in; `DecryptionError` for another passkey or account.
+- `type PasskeyWrap = unknown`: A passkey's wrap of the account key, as the server keeps it (base64url).
+- `type PasskeyPlace = unknown`: Which account and which passkey a wrap belongs to.
+
+### `@sharadox/end-to-end-encryption-web-library/public-key-wrap`
+
+- `wrapToPublicKey(properties: PublicKeyWrapInput): Promise<string>`: Wraps a key to someone's X25519 public key (an ephemeral keypair, X25519, HKDF-SHA-256 over both public keys and the place, then AES-256-GCM): only the holder of the matching private key opens it, and only for the same place.
+- `unwrapWithPrivateKey(properties: PublicKeyUnwrapInput): Promise<Uint8Array<ArrayBufferLike>>`: Opens what `wrapToPublicKey` made, with the recipient's own keypair.
+- `type PublicKeyWrapInput = Place & { key: Uint8Array; recipientPublicKey: Uint8Array }`: What `wrapToPublicKey` takes.
+- `type PublicKeyUnwrapInput = Place & { wrapped: string; publicKey: Uint8Array; privateKey: Uint8Array }`: What `unwrapWithPrivateKey` takes: the recipient's own X25519 keypair.
+
+### `@sharadox/end-to-end-encryption-web-library/random-bytes`
+
+- `randomBytes(length: number): Uint8Array`: Cryptographically random bytes from the platform's WebCrypto (`getRandomValues`).
+
+### `@sharadox/end-to-end-encryption-web-library/recovery-phrase`
+
+- `createRecoveryPhrase(): string`: A new recovery phrase: 24 words of the BIP39 English list, from 256 random bits (with its checksum).
+- `normalizeRecoveryPhrase(phrase: string): string`: A phrase as typed, made canonical: lowercase, single spaces, no spaces around.
+- `checkRecoveryPhrase(phrase: string): boolean`: Whether a phrase is a valid 24-word recovery phrase (known words, right checksum).
+- `recoveryPhraseKey(phrase: string): Promise<Uint8Array<ArrayBufferLike>>`: The recovery key: HKDF-SHA-256 of the phrase's 256-bit entropy.
+- `wrapAccountKeyWithRecoveryPhrase(properties: { accountKey: Uint8Array; phrase: string; accountId: string }): Promise<string>`: Wraps the account key with the recovery phrase, for the server to keep.
+- `unwrapAccountKeyWithRecoveryPhrase(properties: { wrappedKey: string; phrase: string; accountId: string }): Promise<Uint8Array<ArrayBufferLike>>`: Opens the account key with the recovery phrase; `DecryptionError` for another phrase or account.
+
+### `@sharadox/end-to-end-encryption-web-library/signature`
+
+- `signedMessage(purpose: string, fields: string[]): Uint8Array`: The bytes a signature covers: the format, the purpose and the fields, as a JSON array, so fields can't run into each other.
+- `signMessage(properties: SignInput): Promise<string>`: Signs with Ed25519 (WebCrypto); the signature is base64url.
+- `verifyMessage(properties: VerifyInput): Promise<boolean>`: Checks an Ed25519 signature; false for a wrong signer, purpose or field, and for anything malformed.
+- `type SignInput = unknown`: What `signMessage` takes.
+- `type VerifyInput = unknown`: What `verifyMessage` takes.
+
+### `@sharadox/end-to-end-encryption-web-library/signature-error`
+
+- `class SignatureError extends Error`: Thrown when something signed (a folder key's wrap, an item version, a folder's metadata) isn't signed by the expected, trusted key: forged, changed or moved.
+
+### `@sharadox/end-to-end-encryption-web-library/symmetric-encrypt`
+
+- `associatedData(properties: Place): Uint8Array`: The associated data of a ciphertext: the format, its purpose and its place, as a JSON array (unambiguous whatever the ids contain).
+- `encryptSymmetric(properties: SymmetricEncryptInput): Promise<string>`: Encrypts bytes with AES-256-GCM, a fresh random 96-bit nonce and the place's associated data, as `e2e1.<key identifier>.<nonce>.<ciphertext and tag>` (base64url).
+- `readSealedKeyIdentifier(sealed: string): string`: The key identifier written in a ciphertext, to pick the key that opens it.
+- `decryptSymmetric(properties: SymmetricDecryptInput): Promise<Uint8Array<ArrayBufferLike>>`: Opens what `encryptSymmetric` made.
+- `type Place = unknown`: Where a ciphertext belongs: its purpose and the ids of its place.
+- `type SymmetricEncryptInput = Place & { key: Uint8Array | CryptoKey; keyIdentifier: string; plaintext: Uint8Array }`: What `encryptSymmetric` takes.
+- `type SymmetricDecryptInput = Place & { key: Uint8Array | CryptoKey; sealed: string }`: What `decryptSymmetric` takes.
+
+### `@sharadox/end-to-end-encryption-web-library/test-folder-server`
+
+- `createTestFolderServer(): TestFolderServer`: An in-memory server of the folder API, with the same permission rules the real folder library enforces, for testing clients (this library's `folder-client`, a product's screens) without a database.
+- `type TestFolderUser = unknown`: A person or an agent of the test server: its token and the identity its client uses.
+- `type TestFolderServer = unknown`: The in-memory folder server: a `fetch` that answers the folder API, and helpers to set it up and attack it.
+
+### `@sharadox/end-to-end-encryption-web-library/text-bytes`
+
+- `textBytes(text: string): Uint8Array`: Text as UTF-8 bytes.
+- `bytesText(bytes: Uint8Array): string`: UTF-8 bytes as text; throws for bytes that aren't valid UTF-8.
